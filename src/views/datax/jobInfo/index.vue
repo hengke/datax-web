@@ -14,41 +14,81 @@
       <el-button class="filter-item" style="margin-left: 10px;" type="primary" icon="el-icon-edit" @click="handleCreate">
         添加
       </el-button>
-      <!-- <el-checkbox v-model="showReviewer" class="filter-item" style="margin-left:15px;" @change="tableKey=tableKey+1">
-        reviewer
-      </el-checkbox> -->
+    </div>
+    <div style="padding: 0 0 10px 0;">
+      <el-button size="small" :icon="expandAll ? 'el-icon-s-fold' : 'el-icon-s-unfold'" @click="toggleExpandAll">
+        展开/折叠
+      </el-button>
+      <span v-if="degradedMode" style="color: #e6a23c; margin-left: 10px; font-size: 13px;">（辅助数据不可用，已降级为平铺列表）</span>
     </div>
     <el-table
+      ref="jobTable"
+      :key="tableVersion"
       v-loading="listLoading"
-      :data="list"
+      :data="displayList"
+      class="job-tree-table"
       element-loading-text="Loading"
       border
       fit
       highlight-current-row
       style="width: 100%"
       size="medium"
+      row-key="_rowKey"
+      :indent="0"
+      :default-expand-all="expandAll"
+      :default-sort="defaultSort"
+      :tree-props="{ children: 'children', hasChildren: 'hasChildren' }"
+      @expand-change="handleExpandChange"
+      @sort-change="handleSortChange"
     >
-      <el-table-column align="center" label="ID" width="80">
+      <el-table-column
+        prop="id"
+        align="center"
+        label="ID"
+        width="96"
+        sortable="custom"
+        :sort-orders="['ascending', 'descending', null]"
+      >
         <template slot-scope="scope">{{ scope.row.id }}</template>
       </el-table-column>
-      <el-table-column label="任务名称" align="center">
-        <template slot-scope="scope">{{ scope.row.jobDesc }}</template>
-      </el-table-column>
-      <el-table-column label="所属项目" align="center" width="120">
-        <template slot-scope="scope">{{ scope.row.projectName }}</template>
-      </el-table-column>
-      <el-table-column label="Cron" align="center" width="120">
+      <el-table-column
+        prop="jobDesc"
+        label="任务名称"
+        align="left"
+        min-width="330"
+        show-overflow-tooltip
+        sortable="custom"
+        :sort-orders="['ascending', 'descending', null]"
+      >
         <template slot-scope="scope">
-          <span>{{ scope.row.jobCron }}</span>
+          <span :style="{ paddingLeft: Math.max(0, (scope.row._level || 1) - 1) * 24 + 'px' }"><span v-if="scope.row.children && scope.row.children.length" class="job-tree-toggle" :class="{ 'is-expanded': expandedKeys[scope.row._rowKey] }" @click.stop="toggleTreeNode(scope.row)"><i class="el-icon-arrow-right" /></span><span v-else class="job-tree-toggle-placeholder" />{{ scope.row._invalid ? '#' + scope.row.id + '（已失效）' : scope.row.jobDesc }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="路由策略" align="center" width="130">
-        <template slot-scope="scope"> {{ routeStrategies.find(t => t.value === scope.row.executorRouteStrategy).label }}</template>
+      <el-table-column
+        prop="projectName"
+        label="所属项目"
+        align="center"
+        width="110"
+        show-overflow-tooltip
+        class-name="job-tree-nowrap"
+        sortable="custom"
+        :sort-orders="['ascending', 'descending', null]"
+      >
+        <template slot-scope="scope">{{ scope.row.projectName || '—' }}</template>
       </el-table-column>
-      <el-table-column label="状态" align="center" width="150">
+      <el-table-column label="Cron" align="center" width="96" class-name="job-tree-cron">
+        <template slot-scope="scope">
+          <span :title="scope.row.jobCron">{{ scope.row.jobCron }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="路由策略" align="center" width="108" show-overflow-tooltip class-name="job-tree-nowrap">
+        <template slot-scope="scope">{{ labelOf(routeStrategyMap, scope.row.executorRouteStrategy) }}</template>
+      </el-table-column>
+      <el-table-column label="状态" align="center" width="140">
         <template slot-scope="scope">
           <el-switch
             v-model="scope.row.triggerStatus"
+            :disabled="isReadonlyRow(scope.row)"
             active-color="#00A854"
             active-text="启动"
             :active-value="1"
@@ -59,7 +99,7 @@
           />
         </template>
       </el-table-column>
-      <el-table-column label="注册节点" align="center" width="100">
+      <el-table-column label="注册节点" align="center" width="96" class-name="job-tree-nowrap" show-overflow-tooltip>
         <template slot-scope="scope">
           <el-popover
             placement="bottom"
@@ -71,11 +111,11 @@
               <el-table-column width="150" property="appName" label="appName" />
               <el-table-column width="150" property="registryList" label="机器地址" />
             </el-table>
-            <el-button slot="reference" size="small">查看</el-button>
+            <el-button slot="reference" size="small" :disabled="isReadonlyRow(scope.row)">查看</el-button>
           </el-popover>
         </template>
       </el-table-column>
-      <el-table-column label="下次触发时间" align="center" width="120">
+      <el-table-column label="下次触发时间" align="center" width="120" class-name="job-tree-nowrap" show-overflow-tooltip>
         <template slot-scope="scope">
           <el-popover
             placement="bottom"
@@ -83,28 +123,23 @@
             @show="nextTriggerTime(scope.row)"
           >
             <h5 v-html="triggerNextTimes" />
-            <el-button slot="reference" size="small">查看</el-button>
+            <el-button slot="reference" size="small" :disabled="isReadonlyRow(scope.row)">查看</el-button>
           </el-popover>
         </template>
       </el-table-column>
-      <el-table-column label="执行状态" align="center" width="80">
-        <template slot-scope="scope"> {{ statusList.find(t => t.value === scope.row.lastHandleCode).label }}</template>
+      <el-table-column label="执行状态" align="center" width="76" show-overflow-tooltip class-name="job-tree-nowrap">
+        <template slot-scope="scope">{{ labelOf(statusMap, scope.row.lastHandleCode) }}</template>
       </el-table-column>
-      <el-table-column label="操作" align="center" fixed="right">
+      <el-table-column label="操作" align="center" fixed="right" width="190" class-name="job-tree-actions">
         <template slot-scope="{row}">
-          <!-- <el-dropdown type="primary" size="small"> -->
-          <!-- 操作 -->
-          <el-dropdown trigger="click">
-            <span class="el-dropdown-link">
-              操作<i class="el-icon-arrow-down el-icon--right" />
-            </span>
-            <el-dropdown-menu slot="dropdown">
-              <el-dropdown-item @click.native="handlerExecute(row)">执行一次</el-dropdown-item>
-              <el-dropdown-item @click.native="handlerViewLog(row)">查询日志</el-dropdown-item>
-              <el-dropdown-item divided @click.native="handlerUpdate(row)">编辑</el-dropdown-item>
-              <el-dropdown-item @click.native="handlerDelete(row)">删除</el-dropdown-item>
-            </el-dropdown-menu>
-          </el-dropdown>
+          <span v-if="isReadonlyRow(row)">只读</span>
+          <span v-else class="job-actions">
+            <el-button type="text" size="mini" @click="handlerExecute(row)">执行</el-button>
+            <el-button type="text" size="mini" @click="handlerViewLog(row)">日志</el-button>
+            <el-button type="text" size="mini" @click="handlerAdd(row)">添加</el-button>
+            <el-button type="text" size="mini" @click="handlerUpdate(row)">编辑</el-button>
+            <el-button type="text" size="mini" class="job-action-danger" @click="handlerDelete(row)">删除</el-button>
+          </span>
         </template>
       </el-table-column>
     </el-table>
@@ -199,9 +234,14 @@
         </el-row>
         <el-row :gutter="20">
           <el-col :span="12">
-            <el-form-item label="子任务">
-              <el-select v-model="temp.childJobId" multiple placeholder="子任务" value-key="id">
-                <el-option v-for="item in jobIdList" :key="item.id" :label="item.jobDesc" :value="item" />
+            <el-form-item label="父任务">
+              <el-select v-model="temp.parentJobIds" multiple filterable placeholder="父任务">
+                <el-option
+                  v-for="item in parentJobOptions"
+                  :key="item.id"
+                  :label="'#' + item.id + ' ' + (item.jobDesc || '')"
+                  :value="item.id"
+                />
               </el-select>
             </el-form-item>
           </el-col>
@@ -264,7 +304,7 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="增量时间格式" prop="replaceParamType">
-              <el-select v-model="temp.replaceParamType" placeholder="增量时间格式" @change="incStartTimeFormat">
+              <el-select v-model="temp.replaceParamType" placeholder="请选择增量时间格式" @change="incStartTimeFormat">
                 <el-option v-for="item in replaceFormatTypes" :key="item.value" :label="item.label" :value="item.value" />
               </el-select>
             </el-form-item>
@@ -304,7 +344,7 @@
         <el-button @click="dialogFormVisible = false">
           取消
         </el-button>
-        <el-button type="primary" @click="dialogStatus==='create'?createData():updateData()">
+        <el-button type="primary" :loading="submitting" @click="dialogStatus==='create'?createData():updateData()">
           确定
         </el-button>
       </div>
@@ -325,6 +365,21 @@ import PowershellEditor from '@/components/PowershellEditor'
 import * as datasourceApi from '@/api/datax-jdbcDatasource'
 import * as jobProjectApi from '@/api/datax-job-project'
 import { isJSON } from '@/utils/validate'
+import {
+  appendChildId,
+  buildTreeData,
+  buildFlatRows,
+  buildParentIndex,
+  collectExpandableRowKeys,
+  collectDescendantIds,
+  diffParentIds,
+  isReadonlyRow,
+  parseChildIds,
+  removeChildId,
+  resolveParentIds,
+  sanitizeJobPayload,
+  toMap
+} from '@/utils/jobTree'
 
 export default {
   name: 'JobInfo',
@@ -355,7 +410,7 @@ export default {
     }
     return {
       projectIds: '',
-      list: null,
+      baseTreeData: [],
       listLoading: true,
       total: 0,
       listQuery: {
@@ -365,8 +420,18 @@ export default {
         projectIds: '',
         triggerStatus: -1,
         jobDesc: '',
-        glueType: ''
+        glueType: '',
+        // 服务端全量排序：默认按 ID 升序，排序对全部任务生效而非仅当前页
+        sortField: 'id',
+        sortOrder: 'asc'
       },
+      // 通过 :key 重挂载 el-table 让 default-expand-all 确定生效（初始折叠，仅显示顶层行）
+      expandAll: false,
+      expandedKeys: {},
+      tableVersion: 0,
+      defaultSort: { prop: 'id', order: 'ascending' },
+      parentIdsOf: new Map(),
+      degradedMode: false,
       showCronBox: false,
       dialogPluginVisible: false,
       pluginData: [],
@@ -391,7 +456,7 @@ export default {
         incStartTime: [{ trigger: 'change', validator: validateIncParam }],
         replaceParamType: [{ trigger: 'change', validator: validateIncParam }],
         partitionField: [{ trigger: 'blur', validator: validatePartitionParam }],
-        datasourceId: [{ trigger: 'change', validator: validateIncParam }],
+        datasourceId: [{ trigger: 'blur', validator: validateIncParam }],
         readerTable: [{ trigger: 'blur', validator: validateIncParam }]
       },
       temp: {
@@ -422,20 +487,31 @@ export default {
         primaryKey: '',
         projectId: '',
         datasourceId: '',
-        readerTable: ''
+        readerTable: '',
+        // 仅前端表单使用：父任务 ID 集合，提交前会被删除，不发给后端
+        parentJobIds: []
       },
+      // 编辑回显时的父任务 ID 快照，用于提交时做父任务差异同步
+      originalParentIds: [],
+      // 提交中标记：防止表单双击/重复点击触发多轮请求
+      submitting: false,
+      // 编辑时被禁止选为父任务的 ID（自身后代，避免互为父子）
+      blockedParentIds: [],
       resetTemp() {
         this.temp = this.$options.data().temp
+        this.originalParentIds = []
+        this.blockedParentIds = []
         this.jobJson = ''
         this.glueSource = ''
         this.timeOffset = 0
         this.timeFormatType = 'yyyy-MM-dd'
         this.partitionField = ''
       },
-      executorList: '',
-      jobIdList: '',
-      jobProjectList: '',
-      dataSourceList: '',
+      executorList: [],
+      jobIdList: [],
+      allJobIdList: [],
+      jobProjectList: [],
+      dataSourceList: [],
       blockStrategies: [
         { value: 'SERIAL_EXECUTION', label: '单机串行' },
         { value: 'DISCARD_LATER', label: '丢弃后续调度' },
@@ -493,15 +569,110 @@ export default {
       ]
     }
   },
+  computed: {
+    routeStrategyMap() {
+      return toMap(this.routeStrategies, 'value')
+    },
+    statusMap() {
+      return toMap(this.statusList, 'value')
+    },
+    projectMap() {
+      return toMap(this.jobProjectList, 'id')
+    },
+    /** 弹窗「父任务」候选项：全量任务中排除当前任务自身及其后代（避免互为父子）。 */
+    parentJobOptions() {
+      const list = this.allJobIdList && this.allJobIdList.length > 0 ? this.allJobIdList : this.jobIdList
+      const selfId = this.temp && this.temp.id !== undefined && this.temp.id !== null ? Number(this.temp.id) : null
+      const blocked = new Set((this.blockedParentIds || []).map(id => Number(id)))
+      return (list || []).filter(item =>
+        item && Number(item.id) !== selfId && !blocked.has(Number(item.id))
+      )
+    },
+    /** 展示树本身即按服务端排序结果组装，前端不再做本地重排。 */
+    displayList() {
+      return this.baseTreeData
+    }
+  },
   created() {
     this.fetchData()
     this.getExecutor()
-    this.getJobIdList()
-    this.getJobProject()
     this.getDataSourceList()
   },
 
   methods: {
+    isReadonlyRow,
+    /**
+     * 取字典项的展示 label：map 的键可能为 number 或 string，双键兜底匹配。
+     * @param {Map} map toMap 生成的字典索引
+     * @param {string|number} key 行上的字典值
+     * @returns {string} 匹配不到时返回占位符
+     */
+    labelOf(map, key) {
+      if (!map || key === undefined || key === null || key === '') {
+        return '—'
+      }
+      const item = map.get(key) || map.get(Number(key)) || map.get(String(key))
+      return (item && item.label) || '—'
+    },
+    /**
+     * 「展开/折叠」全部父任务：递增 tableVersion 触发 el-table 重挂载，
+     * 由 default-expand-all 确定生效，规避 Element-UI 2.15 tree store 只置 true 不还原 false 的问题。
+     */
+    toggleExpandAll() {
+      this.expandAll = !this.expandAll
+      this.syncExpandedKeys()
+      this.tableVersion += 1
+    },
+    /** 表格展开态变化时同步任务名称列自定义箭头方向。 */
+    handleExpandChange(row, expandedRows) {
+      const keys = {}
+      ;(expandedRows || []).forEach(item => {
+        if (item && item._rowKey) {
+          keys[item._rowKey] = true
+        }
+      })
+      this.expandedKeys = keys
+    },
+    /** 点击任务名称前的箭头切换该行展开/折叠（复用 el-table 官方 API）。 */
+    toggleTreeNode(row) {
+      if (this.$refs.jobTable) {
+        this.$refs.jobTable.toggleRowExpansion(row)
+      }
+    },
+    /** 重挂载或换页后按 expandAll 重建箭头展开态。 */
+    syncExpandedKeys() {
+      const keys = {}
+      if (this.expandAll) {
+        collectExpandableRowKeys(this.displayList).forEach(key => {
+          keys[key] = true
+        })
+      }
+      this.expandedKeys = keys
+    },
+    /**
+     * 服务端排序：写入 listQuery 后回到第一页重新拉取，排序对全部任务生效。
+     * 同步 defaultSort 以便表格重挂载后排序箭头保持一致。
+     */
+    handleSortChange({ prop, order }) {
+      const sortFieldMap = {
+        id: 'id',
+        jobDesc: 'jobDesc',
+        projectName: 'projectName'
+      }
+      if (!order || !sortFieldMap[prop]) {
+        this.listQuery.sortField = 'id'
+        this.listQuery.sortOrder = 'asc'
+        this.defaultSort = { prop: 'id', order: 'ascending' }
+        // el-table 无 defaultSort 的 watcher，重挂载一次以把排序箭头复位到 ID 升序
+        this.tableVersion += 1
+      } else {
+        this.listQuery.sortField = sortFieldMap[prop]
+        this.listQuery.sortOrder = order === 'descending' ? 'desc' : 'asc'
+        this.defaultSort = { prop: prop, order: order }
+      }
+      this.listQuery.current = 1
+      this.fetchData()
+    },
     handleClose(done) {
       this.$confirm('确认关闭？')
         .then(_ => {
@@ -512,23 +683,16 @@ export default {
     getExecutor() {
       job.getExecutorList().then(response => {
         const { content } = response
-        this.executorList = content
-      })
-    },
-    getJobIdList() {
-      job.getJobIdList().then(response => {
-        const { content } = response
-        this.jobIdList = content
-      })
-    },
-    getJobProject() {
-      jobProjectApi.getJobProjectList().then(response => {
-        this.jobProjectList = response
+        this.executorList = content || []
+      }).catch(() => {
+        this.executorList = []
       })
     },
     getDataSourceList() {
       datasourceApi.getDataSourceList().then(response => {
-        this.dataSourceList = response
+        this.dataSourceList = response || []
+      }).catch(() => {
+        this.dataSourceList = []
       })
     },
     fetchData() {
@@ -536,11 +700,35 @@ export default {
       if (this.projectIds) {
         this.listQuery.projectIds = this.projectIds.toString()
       }
-
-      job.getList(this.listQuery).then(response => {
-        const { content } = response
-        this.total = content.recordsTotal
-        this.list = content.data
+      // 辅助接口失败时降级为纯分页平铺列表，不阻断主列表
+      return Promise.all([
+        job.getList(this.listQuery),
+        job.getJobIdList().catch(() => null),
+        jobProjectApi.getJobProjectList().catch(() => null)
+      ]).then(([pageResponse, allResponse, projectList]) => {
+        const content = (pageResponse && pageResponse.content) || {}
+        this.total = content.recordsTotal || 0
+        const allJobs = allResponse && Array.isArray(allResponse.content) ? allResponse.content : null
+        const projects = Array.isArray(projectList) ? projectList : null
+        this.degradedMode = !allJobs || !projects
+        this.jobIdList = allJobs || []
+        this.allJobIdList = this.jobIdList
+        this.jobProjectList = projects || []
+        this.parentIdsOf = buildParentIndex(this.jobIdList)
+        const pageRows = Array.isArray(content.data) ? content.data : []
+        this.baseTreeData = this.degradedMode
+          ? buildFlatRows(pageRows, {
+            projectMap: this.projectMap,
+            parentIdsOf: this.parentIdsOf
+          })
+          : buildTreeData(pageRows, {
+            allJobs: this.jobIdList,
+            projectMap: this.projectMap,
+            parentIdsOf: this.parentIdsOf
+          })
+        this.syncExpandedKeys()
+        this.listLoading = false
+      }).catch(() => {
         this.listLoading = false
       })
     },
@@ -554,7 +742,76 @@ export default {
         this.$refs['dataForm'].clearValidate()
       })
     },
+    /**
+     * 行操作「添加」：打开新增弹窗，并把当前行自动带入为「父任务」。
+     * @param {object} row 当前行
+     */
+    handlerAdd(row) {
+      if (this.isReadonlyRow(row)) {
+        return
+      }
+      this.handleCreate()
+      this.temp.parentJobIds = [row.id]
+    },
+    /**
+     * 从全量任务列表中按 ID 取任务原始对象。
+     * @param {Array} list 任务列表
+     * @param {string|number} id 任务 ID
+     * @returns {object|null}
+     */
+    findJobInList(list, id) {
+      const target = Number(id)
+      const found = (Array.isArray(list) ? list : []).find(item => item && Number(item.id) === target)
+      return found || null
+    },
+    /**
+     * 批量同步父任务的 childJobId：add 追加子任务 ID，remove 移除子任务 ID。
+     * 同步前先向服务端拉取最新全量任务，避免把缓存的旧 triggerStatus 等字段经
+     * 后端 BeanUtils.copyProperties 写回（否则会静默改掉父任务启停状态）。
+     * 逐个顺序提交，单个失败不阻断其它父任务，最后返回失败的父任务 ID 列表。
+     * @param {Array<number>} parentIds 父任务 ID 列表
+     * @param {string|number} childId 子任务 ID（当前任务 ID，创建时为服务端返回的新 ID）
+     * @param {'add'|'remove'} mode 同步方向
+     * @returns {Promise<Array<number>>} 更新失败的父任务 ID 列表
+     */
+    syncParentsChildIds(parentIds, childId, mode) {
+      const ids = Array.isArray(parentIds) ? parentIds : []
+      if (ids.length === 0) {
+        return Promise.resolve([])
+      }
+      return job.getJobIdList().catch(() => null).then(res => {
+        const fresh = res && Array.isArray(res.content) ? res.content : null
+        // 拉取失败才降级使用缓存快照
+        const list = fresh || this.allJobIdList || this.jobIdList || []
+        if (fresh) {
+          this.allJobIdList = fresh
+        }
+        const failed = []
+        return ids.reduce((chain, parentId) => chain.then(() => {
+          const parent = this.findJobInList(list, parentId)
+          if (!parent) {
+            failed.push(parentId)
+            return null
+          }
+          const before = parseChildIds(parent.childJobId).join(',')
+          const nextChildJobId = mode === 'add'
+            ? appendChildId(parent.childJobId, childId)
+            : removeChildId(parent.childJobId, childId)
+          if (nextChildJobId === before) {
+            return null
+          }
+          const payload = sanitizeJobPayload(parent)
+          payload.childJobId = nextChildJobId
+          return job.updateJob(payload).catch(() => {
+            failed.push(parentId)
+          })
+        }), Promise.resolve()).then(() => failed)
+      })
+    },
     createData() {
+      if (this.submitting) {
+        return
+      }
       if (this.temp.glueType === 'BEAN' && !isJSON(this.jobJson)) {
         this.$notify({
           title: 'Fail',
@@ -564,59 +821,81 @@ export default {
         })
         return
       }
+      this.submitting = true
       this.$refs['dataForm'].validate((valid) => {
+        if (!valid) {
+          this.submitting = false
+          return
+        }
         if (valid) {
-          if (this.temp.childJobId) {
-            const auth = []
-            for (const i in this.temp.childJobId) {
-              auth.push(this.temp.childJobId[i].id)
-            }
-            this.temp.childJobId = auth.toString()
-          }
+          // parentJobIds 是前端字段：从提交副本剔除，this.temp 上保留以便失败后重试不丢父任务
+          const parentIds = Array.isArray(this.temp.parentJobIds) ? this.temp.parentJobIds.slice() : []
           this.temp.jobJson = this.jobJson
           this.temp.glueSource = this.glueSource
           this.temp.executorHandler = this.temp.glueType === 'BEAN' ? 'executorJobHandler' : ''
           if (this.partitionField) this.temp.partitionInfo = this.partitionField + ',' + this.timeOffset + ',' + this.timeFormatType
-          job.createJob(this.temp).then(() => {
+          const payload = sanitizeJobPayload(this.temp)
+          delete payload.parentJobIds
+          job.createJob(payload).then(response => {
+            const newJobId = response && response.content
+            if (parentIds.length === 0) {
+              return []
+            }
+            if (!newJobId) {
+              // 未拿到新任务 ID 时无法挂载父任务，明确提示而不是静默成功
+              this.$notify({
+                title: 'Warning',
+                message: '任务已创建，但未获取到新任务ID，父任务关联未更新',
+                type: 'error',
+                duration: 4000
+              })
+              return null
+            }
+            return this.syncParentsChildIds(parentIds, newJobId, 'add')
+          }).then(failed => {
             this.fetchData()
             this.dialogFormVisible = false
+            if (failed === null) {
+              return
+            }
+            if (failed.length > 0) {
+              this.$notify({
+                title: 'Warning',
+                message: '任务已创建，但以下父任务关联更新失败：#' + failed.join('、#'),
+                type: 'error',
+                duration: 5000
+              })
+              return
+            }
             this.$notify({
               title: 'Success',
               message: 'Created Successfully',
               type: 'success',
               duration: 2000
             })
+          }).catch(() => {
+            // 创建失败：保留弹窗与 parentJobIds，错误提示由响应拦截器统一给出，可直接重试
+          }).then(() => {
+            this.submitting = false
           })
         }
       })
     },
     handlerUpdate(row) {
+      if (this.isReadonlyRow(row)) {
+        return
+      }
       this.resetTemp()
-      this.temp = Object.assign({}, row) // copy obj
+      // 白名单拷贝：剔除 children 及所有 _ 前缀展示字段，避免污染提交给后端的载荷
+      this.temp = sanitizeJobPayload(row)
       if (this.temp.jobJson) this.jobJson = JSON.parse(this.temp.jobJson)
       this.glueSource = this.temp.glueSource
-      const arrchildSet = []
-      const arrJobIdList = []
-      if (this.jobIdList) {
-        for (const n in this.jobIdList) {
-          if (this.jobIdList[n].id !== this.temp.id) {
-            arrJobIdList.push(this.jobIdList[n])
-          }
-        }
-        this.JobIdList = arrJobIdList
-      }
-
-      if (this.temp.childJobId) {
-        const arrString = this.temp.childJobId.split(',')
-        for (const i in arrString) {
-          for (const n in this.jobIdList) {
-            if (this.jobIdList[n].id === parseInt(arrString[i])) {
-              arrchildSet.push(this.jobIdList[n])
-            }
-          }
-        }
-        this.temp.childJobId = arrchildSet
-      }
+      const sourceList = this.allJobIdList.length > 0 ? this.allJobIdList : this.jobIdList
+      // 由全量任务的 childJobId 反推当前任务的父任务集合，childJobId 保持原字符串透传
+      this.temp.parentJobIds = resolveParentIds(sourceList, this.temp.id)
+      this.originalParentIds = this.temp.parentJobIds.slice()
+      // 自身后代不可选为父任务，避免互为父子
+      this.blockedParentIds = collectDescendantIds(sourceList, this.temp.id)
       if (this.temp.partitionInfo) {
         const partition = this.temp.partitionInfo.split(',')
         this.partitionField = partition[0]
@@ -630,6 +909,9 @@ export default {
       })
     },
     updateData() {
+      if (this.submitting) {
+        return
+      }
       this.temp.jobJson = typeof (this.jobJson) !== 'string' ? JSON.stringify(this.jobJson) : this.jobJson
       if (this.temp.glueType === 'BEAN' && !isJSON(this.temp.jobJson)) {
         this.$notify({
@@ -640,32 +922,62 @@ export default {
         })
         return
       }
+      this.submitting = true
       this.$refs['dataForm'].validate((valid) => {
+        if (!valid) {
+          this.submitting = false
+          return
+        }
         if (valid) {
-          if (this.temp.childJobId) {
-            const auth = []
-            for (const i in this.temp.childJobId) {
-              auth.push(this.temp.childJobId[i].id)
-            }
-            this.temp.childJobId = auth.toString()
-          }
+          const selfId = Number(this.temp.id)
+          const blocked = new Set((this.blockedParentIds || []).map(id => Number(id)))
+          const nextParentIds = (Array.isArray(this.temp.parentJobIds) ? this.temp.parentJobIds : [])
+            .slice()
+            .filter(id => Number(id) !== selfId && !blocked.has(Number(id)))
+          const originalParentIds = Array.isArray(this.originalParentIds) ? this.originalParentIds : []
           this.temp.executorHandler = this.temp.glueType === 'BEAN' ? 'executorJobHandler' : ''
           this.temp.glueSource = this.glueSource
           if (this.partitionField) this.temp.partitionInfo = this.partitionField + ',' + this.timeOffset + ',' + this.timeFormatType
-          job.updateJob(this.temp).then(() => {
+          // parentJobIds 是前端字段：仅从提交副本剔除，this.temp 保留以支持失败重试/防重入
+          const payload = sanitizeJobPayload(this.temp)
+          delete payload.parentJobIds
+          job.updateJob(payload).then(() => {
+            const { added, removed } = diffParentIds(originalParentIds, nextParentIds)
+            // 双向同步：新增父任务追加当前任务 ID，移除的父任务删除当前任务 ID
+            return this.syncParentsChildIds(added, this.temp.id, 'add')
+              .then(failedAdd => this.syncParentsChildIds(removed, this.temp.id, 'remove')
+                .then(failedRemove => failedAdd.concat(failedRemove)))
+          }).then(failed => {
+            this.originalParentIds = nextParentIds
             this.fetchData()
             this.dialogFormVisible = false
+            if (failed && failed.length > 0) {
+              this.$notify({
+                title: 'Warning',
+                message: '任务已更新，但以下父任务关联更新失败：#' + failed.join('、#'),
+                type: 'error',
+                duration: 5000
+              })
+              return
+            }
             this.$notify({
               title: 'Success',
               message: 'Update Successfully',
               type: 'success',
               duration: 2000
             })
+          }).catch(() => {
+            // 更新失败：保留弹窗与 parentJobIds，错误提示由响应拦截器统一给出，可直接重试
+          }).then(() => {
+            this.submitting = false
           })
         }
       })
     },
     handlerDelete(row) {
+      if (this.isReadonlyRow(row)) {
+        return
+      }
       this.$confirm('确定删除吗？', '提示', {
         confirmButtonText: '确定',
         cancelButtonText: '取消',
@@ -681,10 +993,11 @@ export default {
           })
         })
       })
-
-      // const index = this.list.indexOf(row)
     },
     handlerExecute(row) {
+      if (this.isReadonlyRow(row)) {
+        return
+      }
       this.$confirm('确定执行吗？', '提示', {
         confirmButtonText: '确定',
         cancelButtonText: '取消',
@@ -705,6 +1018,9 @@ export default {
     },
     // 查看日志
     handlerViewLog(row) {
+      if (this.isReadonlyRow(row)) {
+        return
+      }
       this.$router.push({ path: '/datax/log/jobLog', query: { jobId: row.id }})
     },
     handlerStart(row) {
@@ -728,15 +1044,24 @@ export default {
       })
     },
     changeSwitch(row) {
+      if (this.isReadonlyRow(row)) {
+        return
+      }
       row.triggerStatus === 1 ? this.handlerStart(row) : this.handlerStop(row)
     },
     nextTriggerTime(row) {
+      if (this.isReadonlyRow(row)) {
+        return
+      }
       job.nextTriggerTime(row.jobCron).then(response => {
         const { content } = response
         this.triggerNextTimes = content.join('<br>')
       })
     },
     loadById(row) {
+      if (this.isReadonlyRow(row)) {
+        return
+      }
       executor.loadById(row.jobGroup).then(response => {
         this.registerNode = []
         const { content } = response
@@ -748,11 +1073,101 @@ export default {
 </script>
 
 <style>
-  .el-dropdown-link {
-    cursor: pointer;
-    color: #409EFF;
+  /* 任务树形表格：对齐若依（RuoYi）系统菜单表格视觉，仅作用于本页表格 */
+  .job-tree-table .el-table__header-wrapper th.el-table__cell {
+    background-color: #f8f8f9;
+    color: #333333;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 8px 0;
+    border-bottom: 1px solid #ebeef5;
   }
-  .el-dropdown + .el-dropdown {
-    margin-left: 15px;
+  .job-tree-table td.el-table__cell {
+    padding: 7px 0;
+    font-size: 13px;
+    color: #333333;
+    background-color: #ffffff;
+    border-bottom: 1px solid #ebeef5;
+  }
+  .job-tree-table th.el-table__cell .cell {
+    line-height: 20px;
+  }
+  .job-tree-table td.el-table__cell .cell {
+    line-height: 20px;
+  }
+  /* Cron：单行显示，超长省略号隐藏，悬停 title 看完整表达式 */
+  .job-tree-table .job-tree-cron .cell {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 20px;
+    font-size: 13px;
+  }
+  .job-tree-table .job-tree-cron .cell > span {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+  }
+  .job-tree-table.el-table--border th.el-table__cell,
+  .job-tree-table.el-table--border td.el-table__cell {
+    border-right: 1px solid #ebeef5;
+  }
+  .job-tree-table.el-table--enable-row-hover .el-table__body tr:hover > td.el-table__cell {
+    background-color: #f5f7fa;
+  }
+  /* 树展开箭头统一由任务名称列绘制，隐藏首列（ID）原生前缀 */
+  .job-tree-table .el-table__expand-icon,
+  .job-tree-table .el-table__indent,
+  .job-tree-table .el-table__placeholder {
+    display: none;
+  }
+  .job-tree-table .job-tree-toggle {
+    display: inline-block;
+    width: 18px;
+    margin-right: 4px;
+    color: #909399;
+    font-size: 12px;
+    line-height: 20px;
+    text-align: center;
+    vertical-align: middle;
+    cursor: pointer;
+    transition: transform 0.2s ease;
+  }
+  .job-tree-table .job-tree-toggle.is-expanded {
+    transform: rotate(90deg);
+  }
+  .job-tree-table .job-tree-toggle-placeholder {
+    display: inline-block;
+    width: 22px;
+  }
+  /* 路由策略、执行状态：单元格内容单行显示 */
+  .job-tree-table .job-tree-nowrap .cell {
+    white-space: nowrap;
+    word-break: keep-all;
+  }
+  /* 操作列：5 个文字按钮单行紧凑排列（12px 字号 + 4px 间距），不换行不挤压 */
+  .job-tree-table .job-tree-actions .cell {
+    white-space: nowrap;
+    padding: 0 3px;
+  }
+  .job-tree-table .job-tree-actions .el-button--text {
+    font-size: 12px;
+    line-height: 20px;
+    padding: 0;
+    border: 0;
+    margin-left: 0;
+    margin-right: 4px;
+  }
+  .job-tree-table .job-tree-actions .el-button--text:last-child {
+    margin-right: 0;
+  }
+  .job-tree-table .job-tree-actions .job-action-danger {
+    color: #F56C6C;
+  }
+  .job-tree-table .job-tree-actions .job-action-danger:hover,
+  .job-tree-table .job-tree-actions .job-action-danger:focus {
+    color: #f78989;
   }
 </style>
