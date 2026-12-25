@@ -26,9 +26,12 @@ public interface JobService {
      * @param jobDesc
      * @param glueType
      * @param userId
+     * @param projectIds
+     * @param sortField  排序字段（白名单：id / jobDesc / projectName）
+     * @param sortOrder  排序方向（asc / desc）
      * @return
      */
-    Map<String, Object> pageList(int start, int length, int jobGroup, int triggerStatus, String jobDesc, String glueType, int userId,Integer[] projectIds);
+    Map<String, Object> pageList(int start, int length, int jobGroup, int triggerStatus, String jobDesc, String glueType, int userId, Integer[] projectIds, String sortField, String sortOrder);
 
     List<JobInfo> list();
 

@@ -23,7 +23,9 @@ public interface JobInfoMapper {
                            @Param("jobDesc") String jobDesc,
                            @Param("glueType") String glueType,
                            @Param("userId") int userId,
-                           @Param("projectIds") Integer[] projectIds);
+                           @Param("projectIds") Integer[] projectIds,
+                           @Param("sortField") String sortField,
+                           @Param("sortOrder") String sortOrder);
 
     int pageListCount(@Param("offset") int offset,
                       @Param("pagesize") int pagesize,

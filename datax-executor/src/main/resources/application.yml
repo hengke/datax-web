@@ -1,12 +1,12 @@
 # web port
 server:
-  port: ${server.port}
+  port: 28081
   #port: 8081
 
 # log config
 logging:
   config: classpath:logback.xml
-  path: ${data.path}/applogs/executor/jobhandler
+  path: D:\\datax-web\\applogs\\executor\\jobhandler
   #path: ./data/applogs/executor/jobhandler
 
 datax:
@@ -14,15 +14,15 @@ datax:
     admin:
       ### datax admin address list, such as "http://address" or "http://address01,http://address02"
       #addresses: http://127.0.0.1:8080
-      addresses: http://127.0.0.1:${datax.admin.port}
+      addresses: http://127.0.0.1:28456
     executor:
       appname: datax-executor
       ip:
       #port: 9999
-      port: ${executor.port:9999}
+      port: 29999
       ### job log path
       #logpath: ./data/applogs/executor/jobhandler
-      logpath: ${data.path}/applogs/executor/jobhandler
+      logpath: D:\\datax-web\\applogs\\executor\\jobhandler
       ### job log retention days
       logretentiondays: 30
     ### job, access token
@@ -30,7 +30,7 @@ datax:
 
   executor:
     #jsonpath: D:\\temp\\executor\\json\\
-    jsonpath: ${json.path}
+    jsonpath: D:\\datax-web\\applogs\\json\\
 
   #pypath: F:\tools\datax\bin\datax.py
-  pypath: ${python.path}
+  pypath: D:\MyHome\Documents\workspace\DataX\target\datax\datax\bin\datax.py

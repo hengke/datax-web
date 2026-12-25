@@ -124,14 +124,25 @@
                 </foreach>
             </if>
 		</trim>
-		ORDER BY id DESC
+		<!-- 排序字段与方向均走白名单，禁止直接拼接入参；默认按 t.id ASC -->
+		ORDER BY
+		<choose>
+			<when test="sortField == 'jobDesc'">t.job_desc</when>
+			<when test="sortField == 'projectName'">p.name</when>
+			<otherwise>t.id</otherwise>
+		</choose>
+		<choose>
+			<when test="sortOrder == 'desc'">DESC</when>
+			<otherwise>ASC</otherwise>
+		</choose>
+		, t.id ASC
 		LIMIT #{offset}, #{pagesize}
 	</select>
 
 	<select id="findAll" parameterType="java.util.HashMap" resultMap="JobInfo">
 		SELECT <include refid="Base_Column_List" />
 		FROM job_info AS t
-		ORDER BY job_desc ASC
+		ORDER BY t.id ASC
 	</select>
 
 	<select id="pageListCount" parameterType="java.util.HashMap" resultType="int">
