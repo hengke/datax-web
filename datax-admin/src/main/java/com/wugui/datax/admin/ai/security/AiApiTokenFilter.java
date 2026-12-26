@@ -33,6 +33,12 @@ public class AiApiTokenFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        // Public UI assets must remain reachable without an AI API token so the
+        // single-jar frontend can load; /api/** and /ai/** stay fully protected.
+        if (isPublicUiResource(request)) {
+            chain.doFilter(request, response);
+            return;
+        }
         String raw = extractToken(request);
         AiPrincipal principal = tokenService.authenticate(raw);
         StatusCaptureResponse capture = new StatusCaptureResponse(response);
@@ -53,6 +59,16 @@ public class AiApiTokenFilter extends OncePerRequestFilter {
             }
             AiTokenContext.clear();
         }
+    }
+
+    private boolean isPublicUiResource(HttpServletRequest request) {
+        String method = request.getMethod();
+        if (!"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)) {
+            return false;
+        }
+        String uri = request.getRequestURI();
+        return "/".equals(uri) || "/index.html".equals(uri) || "/favicon.ico".equals(uri)
+                || "/avatar.jpg".equals(uri) || uri.startsWith("/static/");
     }
 
     private String extractToken(HttpServletRequest request) {
