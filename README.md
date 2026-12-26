@@ -279,3 +279,20 @@ Copyright (c) 2020 WeiYe
 
 
 
+
+## 前后端一体化构建（dev / prod 两套流程）
+
+前端源码已通过 git subtree 迁入本仓库 `web/` 目录，后端启动时直接提供 `datax-admin/src/main/resources/static/` 中的前端静态资源，实现单仓库、一键构建、单 jar 交付。
+
+### 开发流程（dev）
+
+运行 `dev.bat` 查看三条分步命令，分别在三个终端启动：admin（28456）、executor（28081）、`web` 前端开发服务器（8082，代理 `/api` 到 28456）。开发期修改 `web/src` 由 dev server 热更新，无需重打 jar。
+
+### 发版流程（prod）
+
+在仓库根目录运行 `build.bat`（Linux/macOS 用 `build.sh`）：脚本会先彻底清空 `datax-admin/src/main/resources/static`，再执行 `cd web` → `npm ci || npm install` → `npm run build:prod` → 将 `web/dist/*` 拷入 static → 根目录 `mvn -B clean package -DskipTests`，任一步失败即非零退出。输出 jar 内置新版 UI。
+
+### 同步约束
+
+- 修改前端后发版**必须**运行 `build.bat`，且 `web/` 源码与 `datax-admin/src/main/resources/static/` 产物须在同一 commit 中提交，避免源码与内置 UI 不一致或残留孤儿 chunk。
+- `datax-web-ui` 仓库仅作只读历史归档，严禁双写；所有后续前端改动只在 `web/` 进行。
