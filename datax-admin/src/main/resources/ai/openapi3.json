@@ -1,0 +1,154 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "DataX Admin AI API",
+    "version": "1.0.0",
+    "description": "AI Agent 专用接口：生成/查询/启停 DataX 任务、查看执行日志。所有接口使用 API Token 认证，写操作需对应 scope。生成任务默认 dry-run，确认后方可写库。"
+  },
+  "servers": [{"url": "http://localhost:28456"}],
+  "components": {
+    "securitySchemes": {
+      "ApiToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Token",
+        "description": "也可使用 Authorization: Bearer <token>。Token 通过 /ai/v1/tokens 创建，明文仅返回一次。"
+      }
+    },
+    "schemas": {
+      "Response": {
+        "type": "object",
+        "properties": {
+          "code": {"type": "integer", "example": 200},
+          "msg": {"type": "string", "example": "ok"},
+          "data": {"description": "端点相关载荷"}
+        }
+      },
+      "AiGenerateRequest": {
+        "type": "object",
+        "required": ["jobDesc", "jobCron", "jobGroup"],
+        "properties": {
+          "jobDesc": {"type": "string", "description": "任务名称"},
+          "jobCron": {"type": "string", "description": "Quartz Cron 表达式，如 0 0 2 * * ?"},
+          "jobGroup": {"type": "integer", "description": "执行器 ID，可从 /ai/v1/executors 获取"},
+          "projectId": {"type": "integer", "description": "所属项目 ID"},
+          "readerDatasourceId": {"type": "integer", "description": "读端数据源 ID"},
+          "readerTables": {"type": "array", "items": {"type": "string"}},
+          "readerColumns": {"type": "array", "items": {"type": "string"}},
+          "writerDatasourceId": {"type": "integer", "description": "写端数据源 ID"},
+          "writerTables": {"type": "array", "items": {"type": "string"}},
+          "writerColumns": {"type": "array", "items": {"type": "string"}},
+          "jobJson": {"type": "string", "description": "直接提供 DataX JSON 时跳过自动生成"},
+          "executorRouteStrategy": {"type": "string", "default": "FIRST"},
+          "executorBlockStrategy": {"type": "string", "default": "SERIAL_EXECUTION"},
+          "executorHandler": {"type": "string", "default": "executorJobHandler"},
+          "glueType": {"type": "string", "default": "BEAN"},
+          "author": {"type": "string", "default": "ai"},
+          "childJobId": {"type": "string", "description": "子任务 ID 串，逗号分隔"},
+          "executorFailRetryCount": {"type": "integer", "default": 0},
+          "executorTimeout": {"type": "integer", "default": 0},
+          "confirm": {"type": "boolean", "default": false, "description": "false=仅预览不写库；true=确认创建"}
+        }
+      }
+    }
+  },
+  "security": [{"ApiToken": []}],
+  "paths": {
+    "/ai/v1/health": {
+      "get": {"summary": "健康检查与当前 Token 权限", "x-scope": "read", "responses": {"200": {"description": "OK"}}}
+    },
+    "/ai/v1/jobs": {
+      "get": {
+        "summary": "分页查询任务列表（默认 ID 升序）",
+        "x-scope": "read",
+        "parameters": [
+          {"name": "current", "in": "query", "schema": {"type": "integer", "default": 1}},
+          {"name": "size", "in": "query", "schema": {"type": "integer", "default": 20}},
+          {"name": "jobDesc", "in": "query", "schema": {"type": "string"}},
+          {"name": "jobGroup", "in": "query", "schema": {"type": "integer"}},
+          {"name": "triggerStatus", "in": "query", "schema": {"type": "integer", "description": "1=启动 0=停止 -1=全部"}}
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/ai/v1/jobs/{id}": {
+      "get": {
+        "summary": "查询单个任务详情",
+        "x-scope": "read",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/ai/v1/jobs/generate": {
+      "post": {
+        "summary": "AI 生成任务（默认仅预览，confirm=true 才创建）",
+        "x-scope": "job:write",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AiGenerateRequest"}}}},
+        "responses": {"200": {"description": "预览或创建结果"}}
+      }
+    },
+    "/ai/v1/jobs/{id}/start": {
+      "post": {"summary": "启动任务", "x-scope": "job:execute", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}], "responses": {"200": {"description": "OK"}}}
+    },
+    "/ai/v1/jobs/{id}/stop": {
+      "post": {"summary": "停止任务", "x-scope": "job:execute", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}], "responses": {"200": {"description": "OK"}}}
+    },
+    "/ai/v1/jobs/{id}/trigger": {
+      "post": {
+        "summary": "立即触发一次任务",
+        "x-scope": "job:execute",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}},
+          {"name": "executorParam", "in": "query", "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/ai/v1/logs": {
+      "get": {
+        "summary": "查询任务执行日志列表",
+        "x-scope": "read",
+        "parameters": [
+          {"name": "jobId", "in": "query", "required": true, "schema": {"type": "integer"}},
+          {"name": "current", "in": "query", "schema": {"type": "integer", "default": 1}},
+          {"name": "size", "in": "query", "schema": {"type": "integer", "default": 20}},
+          {"name": "logStatus", "in": "query", "schema": {"type": "integer", "description": "1=成功 2=失败 3=运行中 -1=全部"}}
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/ai/v1/logs/{logId}/content": {
+      "get": {
+        "summary": "读取日志正文（RPC 到执行器）",
+        "x-scope": "read",
+        "parameters": [
+          {"name": "logId", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}},
+          {"name": "fromLineNum", "in": "query", "schema": {"type": "integer", "default": 1}}
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/ai/v1/executors": {
+      "get": {"summary": "获取执行器列表与在线注册节点", "x-scope": "read", "responses": {"200": {"description": "OK"}}}
+    },
+    "/ai/v1/tokens": {
+      "get": {"summary": "列出 API Token（不含哈希）", "x-scope": "token:manage", "responses": {"200": {"description": "OK"}}},
+      "post": {
+        "summary": "签发 API Token（明文仅返回一次）",
+        "x-scope": "token:manage",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "required": ["name", "scopes"], "properties": {
+            "name": {"type": "string"},
+            "scopes": {"type": "array", "items": {"type": "string", "enum": ["read", "job:write", "job:execute", "log:write", "token:manage"]}},
+            "expireDays": {"type": "integer", "description": "过期天数，不传则永不过期"}
+          }}}}
+        },
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/ai/v1/tokens/{id}": {
+      "delete": {"summary": "吊销 API Token", "x-scope": "token:manage", "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "format": "int64"}}], "responses": {"200": {"description": "OK"}}}
+    }
+  }
+}
