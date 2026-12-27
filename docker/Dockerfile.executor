@@ -49,7 +49,9 @@ ENV LANG=C.UTF-8 \
     JSON_PATH=/data/json \
     PYTHON_PATH=/opt/datax/bin/datax.py \
     DATAX_PY_VENV_HOME=/data/venvs \
+    WHEELHOUSE_DIR=/opt/wheelhouse \
     PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/data \
     APP_UID=10001 \
     APP_GID=10001
@@ -73,13 +75,14 @@ RUN apt-get update \
     && groupadd --system --gid "${APP_GID}" datax \
     && useradd --system --uid "${APP_UID}" --gid datax --home-dir /data --shell /usr/sbin/nologin datax \
     && mkdir -p /app /data/json /data/venvs /data/applogs/executor/jobhandler \
-        /opt/datax/log /opt/datax/log_perf /opt/datax/tmp /opt/datax/job \
+        /opt/datax/log /opt/datax/log_perf /opt/datax/tmp /opt/datax/job /opt/wheelhouse \
     && chown -R "${APP_UID}:${APP_GID}" /data /opt/datax \
     && rm -rf /var/lib/apt/lists/* /root/.cache
 
 # --chown 直接落属主，避免 COPY 后再 chown -R 导致大 jar 在 layers 中重复一份
 COPY --from=server-build --chown=10001:10001 /src/datax-executor/target/datax-executor-*.jar /app/datax-executor.jar
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/datax-entrypoint
+COPY --chmod=755 docker/venv-manager.sh /usr/local/bin/venv-manager
 
 WORKDIR /app
 EXPOSE 28081 29999

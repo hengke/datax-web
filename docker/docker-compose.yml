@@ -47,6 +47,7 @@ services:
       MAIL_USERNAME: ${MAIL_USERNAME:-datax@example.com}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-datax-mail-password}
       DATA_PATH: /data
+      DATAX_PY_VENV_HOME: ${DATAX_PY_VENV_HOME:-/data/venvs}
       DATAX_JOB_ACCESS_TOKEN: ${DATAX_JOB_ACCESS_TOKEN:?DATAX_JOB_ACCESS_TOKEN is required}
       AI_ADMIN_TOKEN: ${AI_ADMIN_TOKEN:-}
       JAVA_OPTS: ${ADMIN_JAVA_OPTS:--Xms256m -Xmx512m}
@@ -84,6 +85,7 @@ services:
       PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
       PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
       DATAX_PY_VENV_HOME: ${DATAX_PY_VENV_HOME:-/data/venvs}
+      WHEELHOUSE_DIR: ${WHEELHOUSE_DIR:-/opt/wheelhouse}
       JAVA_OPTS: ${EXECUTOR_JAVA_OPTS:--Xms256m -Xmx512m}
     volumes:
       - datax-data:/data
@@ -97,6 +99,8 @@ services:
       - datax-log-perf:/opt/datax/log_perf
       - datax-tmp:/opt/datax/tmp
       - datax-job:/opt/datax/job
+      # 离线 wheelhouse（可选）：宿主机准备好 wheel 目录后取消注释，并设置 WHEELHOUSE_HOST_DIR
+      # - ${WHEELHOUSE_HOST_DIR:-/opt/datax-wheelhouse}:/opt/wheelhouse:ro
     ports:
       - "${EXECUTOR_PORT:-28081}:28081"
       - "${EXECUTOR_RPC_PORT:-29999}:29999"
