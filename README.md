@@ -1,214 +1,143 @@
-![GitHub contributors](https://img.shields.io/github/contributors/WeiYe-Jing/datax-web)
-![GitHub issues](https://img.shields.io/github/issues/WeiYe-Jing/datax-web)
-![GitHub](https://img.shields.io/github/license/WeiYe-Jing/datax-web)
-![GitHub code size in bytes](https://img.shields.io/github/languages/code-size/WeiYe-Jing/datax-web)
-![](https://img.shields.io/badge/qq%E7%BE%A4-776939467-green.svg)
+# DataX-Web（AI Ready · 一体化定制版）
 
-# DataX-Web
+[![Java](https://img.shields.io/badge/Java-8-orange.svg)](https://www.oracle.com/java/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-2.1.4-green.svg)](https://spring.io/projects/spring-boot)
+[![Vue](https://img.shields.io/badge/Vue-2.6-42b883.svg)](https://vuejs.org/)
+[![License](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 
-[![Stargazers over time](https://starchart.cc/WeiYe-Jing/datax-web.svg)](https://starchart.cc/WeiYe-Jing/datax-web)
+本项目 fork 自以下两个开源项目，在其基础上做深度定制与合并维护：
 
-DataX Web是在DataX之上开发的分布式数据同步工具，提供简单易用的
-操作界面，降低用户使用DataX的学习成本，缩短任务配置时间，避免配置过程中出错。用户可通过页面选择数据源即可创建数据同步任务，支持RDBMS、Hive、HBase、ClickHouse、MongoDB等数据源，RDBMS数据源可批量创建数据同步任务，支持实时查看数据同步进度及日志并提供终止同步功能，集成并二次开发xxl-job可根据时间、自增主键增量同步数据。
+| 角色 | 上游项目 | 地址 |
+|---|---|---|
+| 后端调度与任务管理 | `WeiYe-Jing/datax-web` | https://github.com/WeiYe-Jing/datax-web |
+| 前端 UI 基础框架 | `WeiYe-Jing/datax-web-ui` | https://github.com/WeiYe-Jing/datax-web-ui |
 
-任务"执行器"支持集群部署，支持执行器多节点路由策略选择，支持超时控制、失败重试、失败告警、任务依赖，执行器CPU.内存.负载的监控等等。后续还将提供更多的数据源支持、数据转换UDF、表结构同步、数据同步血缘等更为复杂的业务场景。
+在此基础上，本分支做了三项关键改进：
 
-# Architecture diagram：
+1. **父子任务树状展示**：任务管理页按父子树形结构展示，支持层级缩进与展开/折叠、服务端全量排序、父任务关系维护，操作列直出「执行 / 日志 / 添加 / 编辑 / 删除」，解决子任务在平铺列表中难以定位的问题。
+2. **AI Ready 能力**：新增独立 `/ai/v1/**` 命名空间，提供 `X-API-Token` 认证（scope 权限 + 审计日志）、OpenAPI 3 能力描述、任务生成预览（dry-run）、启停/触发、日志查询与执行器状态，不动原有前端 JWT 链路。
+3. **前后端一体化目录**：前端源码通过 `git subtree` 并入本仓库 `web/`，构建时由一键脚本编译到 `datax-admin/src/main/resources/static/`，一个仓库管全栈、一个 admin jar 同时提供页面与 API，消除源码与静态产物版本漂移。
 
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/DataX-Web.png)
+## 目录
 
-# System Requirements
+- [主要功能](#主要功能)
+- [架构与目录结构](#架构与目录结构)
+- [技术栈](#技术栈)
+- [环境要求](#环境要求)
+- [用户手册](#用户手册)
+- [修改日志](#修改日志)
+- [许可证](#许可证)
 
-- Language: Java 8（jdk版本建议1.8.201以上）<br>
-  Python2.7(支持Python3需要修改替换datax/bin下面的三个python文件，替换文件在doc/datax-web/datax-python3下)
-- Environment: MacOS, Windows,Linux
-- Database: Mysql5.7
+---
 
+## 主要功能
 
+**数据源与任务配置**
+- 数据源统一管理，支持 RDBMS、Hive、HBase、ClickHouse、MongoDB 等；RDBMS 支持批量生成同步任务。
+- 任务模板、JSON 脚本可视化构建、批量创建任务；支持 DataX / Shell / Python / PowerShell 任务。
+- 调度配置（Cron）、路由策略、阻塞策略、失败重试、子任务父子关系维护。
 
-# Features
+**任务管理与运维**
+- 父子树形任务列表：层级缩进、自定义 `>` 展开箭头、展开/折叠全部、按 ID / 任务名称 / 所属项目服务端全量排序。
+- 行内操作：执行、日志、添加（自动带入当前行作为父任务）、编辑、删除；弹窗中按「父任务」维度维护关系，自动排除自身及后代。
+- 实时查看抽取日志与执行进度、终止运行中的 DataX 进程；执行器资源监控、用户与项目管理。
 
-- 1、通过Web构建DataX Json；
-- 2、DataX Json保存在数据库中，方便任务的迁移，管理；
-- 3、Web实时查看抽取日志，类似Jenkins的日志控制台输出功能；
-- 4、DataX运行记录展示，可页面操作停止DataX作业；
-- 5、支持DataX定时任务，支持动态修改任务状态、启动/停止任务，以及终止运行中任务，即时生效；
-- 6、调度采用中心式设计，支持集群部署；
-- 7、任务分布式执行，任务"执行器"支持集群部署；
-- 8、执行器会周期性自动注册任务, 调度中心将会自动发现注册的任务并触发执行；
-- 9、路由策略：执行器集群部署时提供丰富的路由策略，包括：第一个、最后一个、轮询、随机、一致性HASH、最不经常使用、最近最久未使用、故障转移、忙碌转移等；
-- 10、阻塞处理策略：调度过于密集执行器来不及处理时的处理策略，策略包括：单机串行（默认）、丢弃后续调度、覆盖之前调度；
-- 11、任务超时控制：支持自定义任务超时时间，任务运行超时将会主动中断任务；
-- 12、任务失败重试：支持自定义任务失败重试次数，当任务失败时将会按照预设的失败重试次数主动进行重试；
-- 13、任务失败告警；默认提供邮件方式失败告警，同时预留扩展接口，可方便的扩展短信、钉钉等告警方式；
-- 14、用户管理：支持在线管理系统用户，存在管理员、普通用户两种角色；
-- 15、任务依赖：支持配置子任务依赖，当父任务执行结束且执行成功后将会主动触发一次子任务的执行, 多个子任务用逗号分隔；
-- 16、运行报表：支持实时查看运行数据，以及调度报表，如调度日期分布图，调度成功分布图等；
-- 17、指定增量字段，配置定时任务自动获取每次的数据区间，任务失败重试，保证数据安全；
-- 18、页面可配置DataX启动JVM参数；
-- 19、数据源配置成功后添加手动测试功能；
-- 20、可以对常用任务进行配置模板，在构建完JSON之后可选择关联模板创建任务；
-- 21、jdbc添加hive数据源支持，可在构建JSON页面选择数据源生成column信息并简化配置；
-- 22、优先通过环境变量获取DataX文件目录，集群部署时不用指定JSON及日志目录；
-- 23、通过动态参数配置指定hive分区，也可以配合增量实现增量数据动态插入分区；
-- 24、任务类型由原来DataX任务扩展到Shell任务、Python任务、PowerShell任务；
-- 25、添加HBase数据源支持，JSON构建可通过HBase数据源获取hbaseConfig，column；
-- 26、添加MongoDB数据源支持，用户仅需要选择collectionName即可完成json构建；
-- 27、添加执行器CPU、内存、负载的监控页面；
-- 28、添加24类插件DataX JSON配置样例
-- 29、公共字段（创建时间，创建人，修改时间，修改者）插入或更新时自动填充
-- 30、对swagger接口进行token验证
-- 31、任务增加超时时间，对超时任务kill datax进程，可配合重试策略避免网络问题导致的datax卡死。
-- 32、添加项目管理模块，可对任务分类管理；
-- 33、对RDBMS数据源增加批量任务创建功能，选择数据源，表即可根据模板批量生成DataX同步任务；
-- 34、JSON构建增加ClickHouse数据源支持；
-- 35、执行器CPU.内存.负载的监控页面图形化；
-- 36、RDBMS数据源增量抽取增加主键自增方式并优化页面参数配置；
-- 37、更换MongoDB数据源连接方式,重构HBase数据源JSON构建模块；
-- 38、脚本类型任务增加停止功能；
-- 39、rdbms json构建增加postSql，并支持构建多个preSql，postSql；
-- 40、数据源信息加密算法修改及代码优化；
-- 41、日志页面增加DataX执行结果统计数据；
+**AI 集成**
+- 独立 Token 认证与权限域隔离、全量调用审计、OpenAPI 3 自描述。
+- 任务生成预览与确认两步提交、任务启停/立即触发、日志列表与正文读取、执行器与在线节点查询。
 
-# Quick Start：
+## 架构与目录结构
 
-##### 请点击：[Quick Start](https://github.com/WeiYe-Jing/datax-web/blob/master/userGuid.md)
-##### Linux：[一键部署](https://github.com/WeiYe-Jing/datax-web/blob/master/doc/datax-web/datax-web-deploy.md)
-
-
-# Introduction：
-
-### 1.执行器配置(使用开源项目xxl-job)
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/executor.png)
-
-- 1、"调度中心OnLine:"右侧显示在线的"调度中心"列表, 任务执行结束后, 将会以failover的模式进行回调调度中心通知执行结果, 避免回调的单点风险;
-- 2、"执行器列表" 中显示在线的执行器列表, 可通过"OnLine 机器"查看对应执行器的集群机器;
-
-#### 执行器属性说明
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/add_executor.png)
-
-```
-1、AppName: （与datax-executor中application.yml的datax.job.executor.appname保持一致）
-   每个执行器集群的唯一标示AppName, 执行器会周期性以AppName为对象进行自动注册。可通过该配置自动发现注册成功的执行器, 供任务调度时使用;
-2、名称: 执行器的名称, 因为AppName限制字母数字等组成,可读性不强, 名称为了提高执行器的可读性;
-3、排序: 执行器的排序, 系统中需要执行器的地方,如任务新增, 将会按照该排序读取可用的执行器列表;
-4、注册方式：调度中心获取执行器地址的方式；
-    自动注册：执行器自动进行执行器注册，调度中心通过底层注册表可以动态发现执行器机器地址；
-    手动录入：人工手动录入执行器的地址信息，多地址逗号分隔，供调度中心使用；
-5、机器地址："注册方式"为"手动录入"时有效，支持人工维护执行器的地址信息；
+```text
+┌──────────────────────────────────────────────────────────────────┐
+│  浏览器                                                          │
+│  ├─ 开发期：http://localhost:8082  (web dev server + HMR)        │
+│  └─ 部署期：http://localhost:28456  (admin jar 内置静态资源)      │
+└───────────────┬──────────────────────────────────────────────────┘
+                │ /api/** (JWT)      /ai/v1/** (X-API-Token)
+                ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  datax-admin  (28456) — 控制面单体                                │
+│  ├─ 静态资源：src/main/resources/static/  ← web/dist 编译产物     │
+│  ├─ 前端链路：JWT 认证 + 任务/数据源/日志/调度管理                 │
+│  └─ AI 链路：独立过滤链 + Token/scope/审计 + OpenAPI 3            │
+└───────────────┬──────────────────────────────────────────────────┘
+                │ Hessian / Netty RPC (29999)
+                ▼
+┌──────────────────────────────────────────────────────────────────┐
+│  datax-executor  (Web 28081 / RPC 29999) — 执行面                │
+│  └─ python datax.py -p <json>  →  外部 DataX 引擎                 │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
-### 2.创建数据源
+架构模式：**构建分离、部署一体化**。后端是 Maven 多模块分层，前端在 `web/` 独立构建后静态嵌入 admin jar；admin（含 UI）与 executor 为控制面/执行面双进程。
 
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/add_datasource.png)
-
-第四步使用
-
-### 3.创建任务模版
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/template_list.png)
-
-第四步使用
-
-
-
-### 4. 构建JSON脚本
-
-- 1.步骤一，步骤二，选择第二步中创建的数据源，JSON构建目前支持的数据源有hive,mysql,oracle,postgresql,sqlserver,hbase,mongodb,clickhouse 其它数据源的JSON构建正在开发中,暂时需要手动编写。
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/build.png)
-
-- 2.字段映射
-
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/mapping.png)
-
-- 3.点击构建，生成json,此时可以选择复制json然后创建任务，选择datax任务，将json粘贴到文本框。也可以点击选择模版，直接生成任务。
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/select_template.png)
-
-### 5.批量创建任务
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/batch_build_r.png)
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/batch_build_w.png)
-
-### 6.任务创建介绍（关联模版创建任务不再介绍，具体参考4. 构建JSON脚本）
-
-#### 支持DataX任务,Shell任务，Python任务，PowerShell任务
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/datax.png)
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/shell.png)
-
-- 阻塞处理策略：调度过于密集执行器来不及处理时的处理策略；
-    - 单机串行：调度请求进入单机执行器后，调度请求进入FIFO队列并以串行方式运行；
-    - 丢弃后续调度：调度请求进入单机执行器后，发现执行器存在运行的调度任务，本次请求将会被丢弃并标记为失败；
-    - 覆盖之前调度：调度请求进入单机执行器后，发现执行器存在运行的调度任务，将会终止运行中的调度任务并清空队列，然后运行本地调度任务；
-- 增量增新建议将阻塞策略设置为丢弃后续调度或者单机串行
-    - 设置单机串行时应该注意合理设置重试次数(失败重试的次数*每次执行时间<任务的调度周期)，重试的次数如果设置的过多会导致数据重复，例如任务30秒执行一次，每次执行时间需要20秒，设置重试三次，如果任务失败了，第一个重试的时间段为1577755680-1577756680，重试任务没结束，新任务又开启，那新任务的时间段会是1577755680-1577758680
-
-- [增量参数设置](https://github.com/WeiYe-Jing/datax-web/blob/master/doc/datax-web/increment-desc.md)
-- [分区参数设置](https://github.com/WeiYe-Jing/datax-web/blob/master/doc/datax-web/partition-dynamic-param.md)
-
-### 7. 任务列表
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/job.png)
-
-### 8. 可以点击查看日志，实时获取日志信息,终止正在执行的datax进程
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/log_stat.png)
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/img/log_detail.png)
-
-### 9.任务资源监控
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/img/monitor.png)
-
-### 10. admin可以创建用户，编辑用户信息
-
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/user.png)
-
-
-# UI
-
-[前端github地址](https://github.com/WeiYe-Jing/datax-web-ui)
-
-# 项目成员
-
-- water
-
-```
-非常荣幸成为datax-web的Committer，从早期datax手工编写任务+配置，到datax-web界面化勾选创建任务+配置信息+调度管理，datax-web将数据同步工作的效率提升不少，相信后面后成为etl中不可或缺的生产力……
+```text
+datax-web/                              # 唯一主干仓库
+├── pom.xml                             # Maven 多模块
+├── build.bat / build.sh                # 一键发版：前端构建 → 刷新 static → 打 jar
+├── dev.bat                             # 开发启动命令速查
+├── .env                                # 本机环境变量（gitignore，不入库）
+├── web/                                # 前端源码（subtree 导入，保留原历史）
+│   ├── src/  public/  package.json  vue.config.js
+│   └── node_modules/  dist/            # 均 gitignore
+├── bin/db/
+│   ├── datax_web.sql                   # 基础库表
+│   └── ai_api.sql                      # AI Token 与审计表
+├── datax-admin/
+│   ├── pom.xml
+│   └── src/main/resources/
+│       ├── application.yml             # 全部本机配置用 ${...} 环境变量占位符
+│       ├── ai/openapi3.json            # AI API 的 OpenAPI 3 描述
+│       └── static/                     # 前端编译产物，由 build 脚本生成，不入库
+├── datax-executor/                     # 执行器模块
+├── datax-core/                         # RPC 契约与核心调度
+├── datax-rpc/                          # RPC 通信
+└── datax-assembly/                     # 打包装备
 ```
 
-- Alecor
+## 技术栈
 
-```
-非常荣幸成为datax-web的Committer，datax-web旨在帮助用户从datax配置中解放出来，提供datax的Web化的管理能力。希望datax-web能为更多有需要的人服务，带来更好的简单、易用的体验！
-```
+| 层 | 技术 |
+|---|---|
+| 后端 | Java 8（必须，Groovy 2.5.6 仅兼容 JDK8）、Spring Boot 2.1.4、MyBatis-Plus 3.3.1、Maven 多模块、XXL-JOB 衍生调度、Hessian/Netty RPC、MySQL |
+| 前端 | Vue 2.6、Element-UI 2.15.14、vue-cli 3.5、sass 1.32.13、Node.js + `--openssl-legacy-provider` |
+| AI API | OpenAPI 3、X-API-Token / Bearer、SHA-256 Token 哈希、scope 权限域、审计表 |
+| 部署 | 单 admin jar（内置 UI）+ 单 executor jar，无需 Nginx |
 
-- zhouhongfa
+## 环境要求
 
-- liukunyuan
+- **JDK 8**（不要用 JDK 11/17/21/25，jar 内 Groovy 2.5.6 会启动失败）
+- **Maven 3.9+**（国内环境建议配置阿里云镜像）
+- **MySQL**（初始化 `bin/db/datax_web.sql` 与 `bin/db/ai_api.sql`）
+- **Node.js**（仅在开发或构建前端时需要；仅跑后端不需要）
 
-感谢贡献！
+## 用户手册
 
-# Contributing
+安装 DataX、配置环境变量、初始化数据库、构建与启动（开发模式 / 生产模式单 jar）、开发流程、AI Ready API 使用及集群部署等详细说明，请阅读 **[用户手册（userGuid.md）](userGuid.md)**。
 
-Contributions are welcome! Open a pull request to fix a bug, or open an Issue to discuss a new feature or change.
+## 修改日志
 
-欢迎参与项目贡献！比如提交PR修复一个bug，或者新建 Issue 讨论新特性或者变更。
+# v-3.0.0 — AI Ready 与前后端一体化（重大版本）
+本次为架构级升级：引入 AI API 能力、重做任务父子关系展示、合并前后端为单仓库单 jar 交付
 
-# Copyright and License
+### 新增
 
-MIT License
+1. 任务管理页按父子任务树形展示，支持层级缩进、展开折叠、按 ID / 任务名称 / 所属项目全量排序与父任务关系维护；
+2. 操作列展开为执行、日志、添加、编辑、删除，行内添加自动带入当前父任务；
+3. 新增 AI Ready API，支持 API Token 认证、权限域隔离与调用审计；
+4. 支持 AI 生成任务预览、任务启停与立即触发、日志查询、执行器状态查询及 OpenAPI 3 能力描述；
+5. 前端源码并入后端仓库，提供一键构建脚本，单个 admin jar 同时提供页面与 API。
 
-Copyright (c) 2020 WeiYe
+### 升级：
 
-产品开源免费，并且将持续提供免费的社区技术支持。个人或企业内部可自由的接入和使用。
+1. 本机配置统一改为环境变量占位符，不再入库保存路径与凭据；
+2. 前端适配 Node 22 构建环境；
+3. README 按 GitHub 标准中文格式整理，补充上游 fork 说明与部署流程。
 
-> 欢迎在 [登记地址](https://github.com/WeiYe-Jing/datax-web/issues/93) 登记，登记仅仅为了产品推广和提升社区开发的动力。
+### 修复：
+
+1. 修复单 jar 部署时页面与静态资源被 AI 认证过滤器拦截的问题。
 
 # v-2.1.2
 
@@ -264,35 +193,6 @@ Copyright (c) 2020 WeiYe
 
 1. 任务日志过大时，查看日志报错，请求超时；
 
-# 提交代码
-[参与贡献](https://github.com/WeiYe-Jing/datax-web/issues/190)
+## 许可证
 
-
-# Contact us
-
-### 个人微信
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/WechatIMG2.jpeg?x-oss-process=image/resize,w_230,h_230)
-
-### QQ交流群
-![](https://datax-web.oss-cn-hangzhou.aliyuncs.com/doc/qrcode3.jpeg?x-oss-process=image/resize,w_250,h_300)
-
-
-
-
-
-## 前后端一体化构建（dev / prod 两套流程）
-
-前端源码已通过 git subtree 迁入本仓库 `web/` 目录，后端启动时直接提供 `datax-admin/src/main/resources/static/` 中的前端静态资源，实现单仓库、一键构建、单 jar 交付。
-
-### 开发流程（dev）
-
-运行 `dev.bat` 查看三条分步命令，分别在三个终端启动：admin（28456）、executor（28081）、`web` 前端开发服务器（8082，代理 `/api` 到 28456）。开发期修改 `web/src` 由 dev server 热更新，无需重打 jar。
-
-### 发版流程（prod）
-
-在仓库根目录运行 `build.bat`（Linux/macOS 用 `build.sh`）：脚本会先彻底清空 `datax-admin/src/main/resources/static`，再执行 `cd web` → `npm ci || npm install` → `npm run build:prod` → 将 `web/dist/*` 拷入 static → 根目录 `mvn -B clean package -DskipTests`，任一步失败即非零退出。输出 jar 内置新版 UI。
-
-### 同步约束
-
-- 修改前端后发版**必须**运行 `build.bat`，且 `web/` 源码与 `datax-admin/src/main/resources/static/` 产物须在同一 commit 中提交，避免源码与内置 UI 不一致或残留孤儿 chunk。
-- `datax-web-ui` 仓库仅作只读历史归档，严禁双写；所有后续前端改动只在 `web/` 进行。
+see [LICENSE](LICENSE)
