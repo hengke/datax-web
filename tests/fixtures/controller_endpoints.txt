@@ -64,6 +64,9 @@
     @GetMapping("/getTables")
     @GetMapping("/getColumns")
     @GetMapping("/getColumnsByQuerySql")
+@RequestMapping("/api/venvs")
+    @GetMapping
+    @DeleteMapping("/{name}")
 @RequestMapping("/api")
     @GetMapping("/routes")
     @GetMapping("/roles")
