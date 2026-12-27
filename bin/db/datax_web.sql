@@ -352,3 +352,23 @@ CHANGE COLUMN `author` `user_id` INT(11) NOT NULL COMMENT '修改用户' ;
 
 ALTER TABLE `job_info`
 CHANGE COLUMN `increment_type` `increment_type` TINYINT(4) NULL DEFAULT 0 COMMENT '增量类型' ;
+
+-- ----------------------------
+-- Table structure for job_role（角色管理，对应 RoleController / web role.vue）
+-- ----------------------------
+DROP TABLE IF EXISTS `job_role`;
+CREATE TABLE `job_role`  (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `role_key` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '角色标识，与 job_user.role 对应',
+  `name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '角色名称',
+  `description` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '角色描述',
+  `routes` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL COMMENT '授权路由（vue-router 路由对象 JSON 数组）',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `i_role_key`(`role_key`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = Dynamic;
+
+-- ----------------------------
+-- Records of job_role
+-- ----------------------------
+INSERT INTO `job_role` VALUES (1, 'ROLE_ADMIN', '超级管理员', '拥有全部功能权限', '[]');
+INSERT INTO `job_role` VALUES (2, 'ROLE_USER', '普通用户', '默认业务角色', '[]');
