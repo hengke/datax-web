@@ -11,7 +11,7 @@
 #   TARGET             all（默认）| web | executor
 #   WEB_IMAGE_TAG      admin/web 镜像标签，默认 datax-web:3.0.0
 #   EXECUTOR_IMAGE_TAG 执行器镜像标签，默认 datax-executor:3.0.0
-#   BASE_IMAGE         运行阶段基础镜像，默认 eclipse-temurin:11-jre-jammy
+#   BASE_IMAGE         运行阶段基础镜像，默认按 digest 固定的 eclipse-temurin:11-jre-jammy@sha256:89de...
 #   MAVEN_IMAGE        编译阶段基础镜像，默认 maven:3.9.9-eclipse-temurin-8
 #   NODE_IMAGE         前端编译阶段基础镜像，默认 node:22-bookworm-slim（仅 web 镜像）
 #   NPM_REGISTRY       npm 镜像源，默认 https://registry.npmmirror.com
@@ -23,7 +23,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${TARGET:-all}"
 WEB_IMAGE_TAG="${WEB_IMAGE_TAG:-datax-web:3.0.0}"
 EXECUTOR_IMAGE_TAG="${EXECUTOR_IMAGE_TAG:-datax-executor:3.0.0}"
-BASE_IMAGE="${BASE_IMAGE:-eclipse-temurin:11-jre-jammy}"
+BASE_IMAGE="${BASE_IMAGE:-eclipse-temurin:11-jre-jammy@sha256:89de345dad2c8d1049b3239536789c510dc0477fb021a4dd78c4a83202b604bb}"
 MAVEN_IMAGE="${MAVEN_IMAGE:-maven:3.9.9-eclipse-temurin-8}"
 NODE_IMAGE="${NODE_IMAGE:-node:22-bookworm-slim}"
 NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"

@@ -5,7 +5,8 @@
 #   3) runtime      : JRE 11 运行，仅保留 datax-admin.jar，不含 SDK / Node / Python；
 #                     进程以非 root（uid 10001）运行，镜像内置 HEALTHCHECK
 
-ARG BASE_IMAGE=eclipse-temurin:11-jre-jammy
+# 基础镜像按 digest 固定，避免 tag 漂移；升级时先获取新 digest 并重建复验
+ARG BASE_IMAGE=eclipse-temurin:11-jre-jammy@sha256:89de345dad2c8d1049b3239536789c510dc0477fb021a4dd78c4a83202b604bb
 ARG NODE_IMAGE=node:22-bookworm-slim
 ARG MAVEN_IMAGE=maven:3.9.9-eclipse-temurin-8
 
@@ -97,6 +98,7 @@ RUN set -eux; \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         curl tzdata ca-certificates \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
     && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
     && echo Asia/Shanghai > /etc/timezone \
     && groupadd --system --gid "${APP_GID}" datax \
