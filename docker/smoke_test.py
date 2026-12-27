@@ -15,18 +15,21 @@
   CT-10 数据库初始化（核心表与 admin 种子用户）
   CT-11 容器内 DataX 同步任务端到端（创建 → 触发 → 执行 → 目标表数据一致）
   CT-12 容器重建后数据持久化、执行器重新注册
+  CT-13 Python 脚本任务：创建 venv，按首行 # venv: 选择独立解释器（可选经代理 pip 安装并 import 第三方包）
 
 用法：
   ENV_FILE=/opt/datax-web-deploy/.env python3 docker/smoke_test.py [--report /path/report.md]
 环境变量（可选）：
   ENV_FILE   部署 .env 路径，默认 /opt/datax-web-deploy/.env
   ADMIN_URL  宿主机映射的 admin 地址，默认 http://127.0.0.1:28456
+  SMOKE_PIP_PROXY  可选；CT-13 中 venv 执行 pip install 时临时使用的 HTTP(S) 代理（不写入镜像/容器环境）
 """
 import argparse
 import ctypes
 import ctypes.util
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -64,6 +67,7 @@ MYSQL_ROOT_PASSWORD = ENV["MYSQL_ROOT_PASSWORD"]
 AI_ADMIN_TOKEN = ENV.get("AI_ADMIN_TOKEN", "")
 WEB_IMAGE = ENV.get("DATAX_WEB_IMAGE", DEFAULT_WEB_IMAGE)
 EXECUTOR_IMAGE = ENV.get("DATAX_EXECUTOR_IMAGE", DEFAULT_EXECUTOR_IMAGE)
+PIP_PROXY = os.environ.get("SMOKE_PIP_PROXY", "").strip()
 
 
 def record(cid, title, ok, detail=""):
@@ -455,16 +459,26 @@ def main():
         return "job_id=%d, trigger_code=200, handle_code=200, sync_dst=3 行（含中文/emoji）" % job_id
 
     # ---------- CT-13 Python 脚本任务 + venv ----------
-    @check("CT-13", "Python 脚本任务：创建 venv 并按首行 # venv: 选择独立解释器")
+    @check("CT-13", "Python 脚本任务：venv 安装第三方包并按首行 # venv: 选择独立解释器")
     def ct13():
         rc, out, err = run(["docker", "exec", "-u", "10001", C_EXEC, "sh", "-c",
                             "rm -rf /data/venvs/smoke-venv && python3 -m venv /data/venvs/smoke-venv && "
                             "test -x /data/venvs/smoke-venv/bin/python && "
                             "/data/venvs/smoke-venv/bin/pip --version"], timeout=90)
         must((rc, out, err), "create venv")
+        if PIP_PROXY:
+            env_args = ["-e", "http_proxy=" + PIP_PROXY, "-e", "https_proxy=" + PIP_PROXY,
+                        "-e", "HTTP_PROXY=" + PIP_PROXY, "-e", "HTTPS_PROXY=" + PIP_PROXY]
+            rc, out, err = run(["docker", "exec", "-u", "10001"] + env_args + [
+                C_EXEC, "/data/venvs/smoke-venv/bin/pip", "install", "--no-cache-dir",
+                "--disable-pip-version-check", "--quiet", "six"], timeout=180)
+            must((rc, out, err), "pip install six")
         script = ("# venv: smoke-venv\n"
                   "import sys\n"
                   "print('python-venv-executable:', sys.executable)\n")
+        if PIP_PROXY:
+            script += ("import six\n"
+                       "print('python-venv-package:', 'six', six.__version__)\n")
         mysql("DELETE FROM job_info WHERE job_desc='docker-smoke-python-venv'")
         wait_executor_online(150)
         jwt = state.get("jwt") or admin_login(state.get("admin_pwd") or ensure_admin_password()[0])
@@ -482,13 +496,14 @@ def main():
         c, b = http("POST", "/api/job/trigger", {"jobId": job_id, "executorParam": "arg-from-smoke"},
                     headers={"Authorization": jwt})
         assert c == 200 and isinstance(b, dict) and b.get("code") == 200, (c, str(b)[:300])
-        trig_code = handle_code = ""
+        trig_code = handle_code = log_id = ""
         deadline = time.time() + 120
         while time.time() < deadline:
-            row = mysql("SELECT CONCAT(IFNULL(trigger_code,''),'|',IFNULL(handle_code,'')) "
+            row = mysql("SELECT CONCAT(IFNULL(trigger_code,''),'|',IFNULL(handle_code,''),'|',id) "
                         "FROM job_log WHERE job_id=%d ORDER BY id DESC LIMIT 1" % job_id).strip()
             if row:
-                trig_code, _, handle_code = row.partition("|")
+                trig_code, _, rest = row.partition("|")
+                handle_code, _, log_id = rest.partition("|")
                 if trig_code and trig_code != "200":
                     raise RuntimeError("触发失败 trigger_code=%s" % trig_code)
                 if handle_code == "200":
@@ -497,11 +512,19 @@ def main():
                     raise RuntimeError("Python 脚本执行失败 handle_code=%s" % handle_code)
             time.sleep(2)
         assert handle_code == "200", "job_log trigger_code=%r handle_code=%r（120s 内未成功）" % (trig_code, handle_code)
-        grep_out = must(run(["docker", "exec", C_EXEC, "sh", "-c",
-                             "grep -rl 'python-venv-executable:' /data/applogs/executor/jobhandler | tail -1 | "
-                             "xargs grep -h 'python-venv-executable:' | tail -1"], timeout=30), "grep venv log")
+        grep_cmd = ("find /data/applogs/executor/jobhandler -type f -name '" + log_id + ".log' "
+                    "-printf '%T@ %p\\n' | sort -n | tail -1 | cut -d' ' -f2- | "
+                    "xargs grep -hE 'python-venv-executable:|python-venv-package:' | tail -2")
+        grep_out = must(run(["docker", "exec", C_EXEC, "sh", "-c", grep_cmd], timeout=30), "grep venv log")
         assert "/data/venvs/smoke-venv/bin/python" in grep_out, grep_out
-        return "脚本以 /data/venvs/smoke-venv/bin/python 执行（job_id=%d）" % job_id
+        msg = "脚本以 /data/venvs/smoke-venv/bin/python 执行（job_id=%d）" % job_id
+        if PIP_PROXY:
+            m = re.search(r"python-venv-package: six (\S+)", grep_out)
+            assert m, "未看到第三方包 import 结果: " + grep_out
+            msg += "，venv 内 pip 安装并 import six %s" % m.group(1)
+        else:
+            msg += "（未设置 SMOKE_PIP_PROXY，未做联网 pip 安装）"
+        return msg
 
     # ---------- CT-12 重建容器后持久化与重新注册 ----------
     @check("CT-12", "重建容器（保留卷）后数据持久化、admin/executor 恢复")

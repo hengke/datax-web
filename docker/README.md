@@ -126,6 +126,9 @@ docker logs --tail 100 datax-web-executor
 
 ```bash
 ENV_FILE=/opt/datax-web-deploy/.env python3 docker/smoke_test.py --report /tmp/smoke-report.md
+# 可选：若容器网络需经代理访问 PyPI，可为 CT-13 的 venv pip 安装临时指定代理（不写入容器/镜像环境）
+ENV_FILE=/opt/datax-web-deploy/.env SMOKE_PIP_PROXY=http://<proxy-host>:<port> \
+  python3 docker/smoke_test.py --report /tmp/smoke-report.md
 ```
 
 脚本从部署 `.env` 读取 `MYSQL_ROOT_PASSWORD`、`AI_ADMIN_TOKEN` 等，不内置任何口令，覆盖：
@@ -140,10 +143,10 @@ ENV_FILE=/opt/datax-web-deploy/.env python3 docker/smoke_test.py --report /tmp/s
 | CT-08/09 | 前端 JWT 登录与 `/api/job/pageList` 正常；仅 AI Token 访问后台返回 403 |
 | CT-10 | 数据库初始化：`datax_web.sql` + `ai_api.sql` 表结构与 admin 用户 |
 | CT-11 | 同步任务端到端：创建 → 手动触发 → 容器内 DataX（外置挂载）执行 → `job_log=200` 且目标表数据一致（中文/emoji） |
-| CT-13 | Python 脚本任务：创建 venv，脚本首行 `# venv: smoke-venv` 使其以 `/data/venvs/smoke-venv/bin/python` 执行 |
+| CT-13 | Python 脚本任务：创建 venv，脚本首行 `# venv: smoke-venv` 使其以 `/data/venvs/smoke-venv/bin/python` 执行；设置 `SMOKE_PIP_PROXY` 时先 `pip install six`，并在任务脚本内 `import six` 校验第三方依赖 |
 | CT-12 | `compose down`（保留卷）→ `up` 后数据保留、执行器重新注册、任务仍可查 |
 
-最后一次验收结果：**PASS 13 / FAIL 0**。
+最后一次验收结果（2026-12-27 干净卷全新部署）：**PASS 13 / FAIL 0**，其中 CT-13 在 venv 内完成 PyPI `pip install six` 并 `import six 1.17.0`。
 
 浏览器打开 `http://localhost:28456/`，初始管理员为 `bin/db/datax_web.sql` 中的 `admin` 用户（初始口令 `123456`）。生产使用请登录后立即修改密码。
 
