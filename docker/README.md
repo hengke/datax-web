@@ -95,17 +95,36 @@ import pandas as pd
 print("interpreter:", sys.executable)
 ```
 
-创建环境并安装依赖（venv 位于持久卷 `/data/venvs`，容器重建后仍保留；建议用 `-u 10001` 保持属主一致）：
+创建环境并安装依赖（venv 位于持久卷 `/data/venvs`，容器重建后仍保留；建议用 `-u 10001` 保持属主一致）。executor 镜像内置 `venv-manager` 命令，推荐直接使用：
 
 ```bash
-docker exec -u 10001 datax-web-executor python3 -m venv /data/venvs/etl
+docker exec -u 10001 datax-web-executor venv-manager list
+docker exec -u 10001 datax-web-executor venv-manager create etl
 docker cp requirements-etl.txt datax-web-executor:/data/requirements-etl.txt
-docker exec -u 10001 datax-web-executor /data/venvs/etl/bin/pip install -r /data/requirements-etl.txt
+docker exec -u 10001 datax-web-executor venv-manager install etl /data/requirements-etl.txt
+```
+
+### 4.1 界面选择与未使用 venv 清理
+
+- 任务编辑页选择「Python任务」时，会出现「Python 虚拟环境」下拉框：选择已有 venv 会自动在脚本首行写入 `# venv: <名称>`，切回「系统 Python（仅标准库）」会移除首行指令；若脚本首行引用了不存在的 venv，下拉框会标出「不存在，请先创建」。
+- 点击「管理虚拟环境」可列出所有 venv（大小、被哪些任务引用），**仅未被 `GLUE_PYTHON` 任务引用的环境可删除**；对应后端接口为 `GET /api/venvs`、`DELETE /api/venvs/{name}`（JWT 鉴权，删除时再次校验引用，防止任务运行中误删）。
+- 命令行删除（不检查任务引用，需先确认）：`docker exec -u 10001 datax-web-executor venv-manager remove etl --force`。
+
+### 4.2 离线 wheelhouse 安装
+
+无外网或内网 PyPI 不可用时，可先在有网机器下载 wheel 包，再以只读方式挂载进 executor：
+
+```bash
+# 1) 有网机器准备 wheel 目录（按目标平台 Python 3.10 下载）
+pip download -r requirements-etl.txt -d /opt/datax-wheelhouse
+# 2) docker/.env 设置 WHEELHOUSE_HOST_DIR=/opt/datax-wheelhouse，并取消 compose 中 /opt/wheelhouse 只读挂载注释
+#    或直接拷贝进容器：docker cp /opt/datax-wheelhouse datax-web-executor:/opt/wheelhouse
+# 3) 容器内离线安装（--no-index --find-links $WHEELHOUSE_DIR）
+docker exec -u 10001 datax-web-executor venv-manager install etl /data/requirements-etl.txt --offline
 ```
 
 - pip 源由 compose 环境变量 `PIP_INDEX_URL`（及可选 `PIP_TRUSTED_HOST`）控制，可在 `docker/.env` 中改成内网 PyPI 镜像；容器运行阶段不走构建代理，需保证容器网络能访问该源
 - venv 名称不存在或解释器不可执行时，任务会失败并在任务日志中明确提示缺失路径与创建命令
-- 离线/批量交付场景也可在镜像构建阶段预置环境（在自定义 Dockerfile 中创建 `/data/venvs/<name>`），或在 `datax-data` 卷中预先灌入；临时应急可直接把依赖装到 `/data/venvs/<name>`
 - 不建议把依赖装到系统 Python（全局污染、任务互相覆盖），也不建议直接在脚本内 `pip install`
 
 ## 5. 验证部署
@@ -121,7 +140,7 @@ docker logs --tail 100 datax-web-admin
 docker logs --tail 100 datax-web-executor
 ```
 
-### 自动化验收（13 项）
+### 自动化验收（14 项）
 
 宿主机装有 Python 3 时，可运行仓库自带的容器化验收脚本（会在本机执行 `docker`/`docker compose`）：
 
@@ -145,9 +164,10 @@ ENV_FILE=/opt/datax-web-deploy/.env SMOKE_PIP_PROXY=http://<proxy-host>:<port> \
 | CT-10 | 数据库初始化：`datax_web.sql` + `ai_api.sql` 表结构与 admin 用户 |
 | CT-11 | 同步任务端到端：创建 → 手动触发 → 容器内 DataX（外置挂载）执行 → `job_log=200` 且目标表数据一致（中文/emoji） |
 | CT-13 | Python 脚本任务：创建 venv，脚本首行 `# venv: smoke-venv` 使其以 `/data/venvs/smoke-venv/bin/python` 执行；设置 `SMOKE_PIP_PROXY` 时先 `pip install six`，并在任务脚本内 `import six` 校验第三方依赖 |
+| CT-14 | venv 管理：`GET /api/venvs` 列出 venv 及任务引用；正在使用的 venv 删除被拒；未使用 venv 可经 `DELETE /api/venvs/{name}` 删除；`venv-manager list` 输出一致 |
 | CT-12 | `compose down`（保留卷）→ `up` 后数据保留、执行器重新注册、任务仍可查 |
 
-最后一次验收结果（2026-12-27 干净卷全新部署）：**PASS 13 / FAIL 0**，其中 CT-13 在 venv 内完成 PyPI `pip install six` 并 `import six 1.17.0`。
+最后一次验收结果：**PASS 14 / FAIL 0**，其中 CT-13 在 venv 内完成 PyPI `pip install six` 并 `import six 1.17.0`，CT-14 校验 venv 管理 API/CLI。
 
 浏览器打开 `http://localhost:28456/`，初始管理员为 `bin/db/datax_web.sql` 中的 `admin` 用户（初始口令 `123456`）。生产使用请登录后立即修改密码。
 

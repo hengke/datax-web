@@ -14,6 +14,8 @@
   CT-09 权限隔离：仅 AI Token 不能访问后台 /api/job/pageList
   CT-10 数据库初始化（核心表与 admin 种子用户）
   CT-11 容器内 DataX 同步任务端到端（创建 → 触发 → 执行 → 目标表数据一致）
+  CT-13 Python 脚本任务：venv 安装第三方包并按首行 # venv: 选择独立解释器
+  CT-14 venv 管理：列出 venv 与任务引用、拒绝删除使用中 venv、清理未使用 venv 与 venv-manager CLI
   CT-12 容器重建后数据持久化、执行器重新注册
   CT-13 Python 脚本任务：创建 venv，按首行 # venv: 选择独立解释器（可选经代理 pip 安装并 import 第三方包）
 
@@ -525,6 +527,43 @@ def main():
         else:
             msg += "（未设置 SMOKE_PIP_PROXY，未做联网 pip 安装）"
         return msg
+
+    # ---------- CT-14 venv 管理 API 与 CLI ----------
+    @check("CT-14", "venv 管理：列出/引用检查、拒绝删除使用中 venv、清理未使用 venv")
+    def ct14():
+        jwt = state.get("jwt") or admin_login(state.get("admin_pwd") or ensure_admin_password()[0])
+        c, b = http("GET", "/api/venvs", headers={"Authorization": jwt})
+        assert c == 200 and isinstance(b, dict) and b.get("code") == 200, (c, str(b)[:300])
+        items = b.get("content") or []
+        used = [x for x in items if x.get("name") == "smoke-venv"]
+        assert used and used[0].get("inUse") is True, items
+        py_job_id = int(mysql("SELECT id FROM job_info WHERE job_desc='docker-smoke-python-venv' "
+                              "ORDER BY id DESC LIMIT 1").strip())
+        assert py_job_id in (used[0].get("usedByJobIds") or []), used[0]
+
+        # 正在使用的 venv 删除必须被拒绝
+        c, b = http("DELETE", "/api/venvs/smoke-venv", headers={"Authorization": jwt})
+        assert c == 200 and isinstance(b, dict) and b.get("code") == 500, (c, str(b)[:300])
+        must(run(["docker", "exec", C_EXEC, "test", "-x", "/data/venvs/smoke-venv/bin/python"]),
+             "smoke-venv still exists")
+
+        # 非法名称必须被拒绝
+        c, b = http("DELETE", "/api/venvs/bad.name%21", headers={"Authorization": jwt})
+        assert c == 200 and isinstance(b, dict) and b.get("code") == 500, (c, str(b)[:300])
+
+        # 通过 venv-manager 创建未使用 venv，再用 API 清理
+        must(run(["docker", "exec", "-u", "10001", C_EXEC, "venv-manager", "create", "smoke-unused"]),
+             "venv-manager create")
+        c, b = http("GET", "/api/venvs", headers={"Authorization": jwt})
+        unused = [x for x in (b.get("content") or []) if x.get("name") == "smoke-unused"]
+        assert unused and unused[0].get("inUse") is False, unused
+        c, b = http("DELETE", "/api/venvs/smoke-unused", headers={"Authorization": jwt})
+        assert c == 200 and isinstance(b, dict) and b.get("code") == 200, (c, str(b)[:300])
+        rc, out, _ = run(["docker", "exec", C_EXEC, "test", "!", "-e", "/data/venvs/smoke-unused"])
+        assert rc == 0, "smoke-unused 未删除"
+        cli_out = must(run(["docker", "exec", "-u", "10001", C_EXEC, "venv-manager", "list"]), "venv-manager list")
+        assert "smoke-venv" in cli_out and "smoke-unused" not in cli_out, cli_out
+        return "smoke-venv 引用 job_id=%d 且删除被拒；smoke-unused 创建后经 API 删除，CLI list 一致" % py_job_id
 
     # ---------- CT-12 重建容器后持久化与重新注册 ----------
     @check("CT-12", "重建容器（保留卷）后数据持久化、admin/executor 恢复")
