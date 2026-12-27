@@ -321,7 +321,8 @@ def main():
             assert "mirrors.aliyun.com" in out, (img, out)
             assert "no-proxy-env" in out, img + " 镜像环境残留代理变量: " + out
             envs = must(run(["docker", "image", "inspect", img, "--format", "{{json .Config.Env}}"]), "image env " + img)
-            assert "10.22.96.29" not in envs and "http_proxy" not in envs.lower(), img + " 镜像 Config.Env 含代理: " + envs
+            low = envs.lower()
+            assert not any(k in low for k in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")), img + " 镜像 Config.Env 含代理: " + envs
         return "web/executor 均 apt=aliyun, 镜像 Env 无代理"
 
     # ---------- CT-03 容器健康 ----------
