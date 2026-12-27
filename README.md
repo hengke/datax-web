@@ -5,7 +5,7 @@
 [![Vue](https://img.shields.io/badge/Vue-2.6-42b883.svg)](https://vuejs.org/)
 [![License](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 
-本项目 fork 自以下两个开源项目，在其基础上做深度定制与合并维护：
+DataX-Web 是一个基于 DataX 的分布式数据同步调度平台，提供可视化任务配置、定时调度、执行器集群管理与日志监控。本项目 fork 自以下两个开源项目，在其基础上做深度定制与合并维护：
 
 | 角色 | 上游项目 | 地址 |
 |---|---|---|
