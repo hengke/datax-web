@@ -1,0 +1,13 @@
+.git
+.github
+.vscode
+.idea
+**/node_modules
+**/target
+web/dist
+datax-admin/src/main/resources/static
+docker/.env
+.env
+tests
+doc
+*.log

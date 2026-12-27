@@ -6,6 +6,7 @@ import com.wugui.datatx.core.glue.GlueTypeEnum;
 import com.wugui.datatx.core.handler.IJobHandler;
 import com.wugui.datatx.core.log.JobFileAppender;
 import com.wugui.datatx.core.log.JobLogger;
+import com.wugui.datatx.core.util.PythonVenvUtil;
 import com.wugui.datatx.core.util.ScriptUtil;
 import com.wugui.datatx.core.util.ShardingUtil;
 
@@ -55,6 +56,20 @@ public class ScriptJobHandler extends IJobHandler {
 
         // cmd
         String cmd = glueType.getCmd();
+        // Python 任务：首行 `# venv: <name>` 时使用独立虚拟环境解释器，避免不同脚本依赖冲突
+        if (glueType == GlueTypeEnum.GLUE_PYTHON) {
+            String venvName = PythonVenvUtil.parseVenvName(gluesource);
+            if (venvName != null) {
+                File venvPython = PythonVenvUtil.resolvePython(venvName);
+                if (!venvPython.isFile() || !venvPython.canExecute()) {
+                    String msg = "venv [" + venvName + "] 的 python 不存在或不可执行: " + venvPython.getAbsolutePath()
+                            + "（可在 executor 容器内执行: python3 -m venv " + venvPython.getParentFile().getParentFile().getAbsolutePath() + "）";
+                    JobLogger.log(msg);
+                    return new ReturnT<>(IJobHandler.FAIL.getCode(), msg);
+                }
+                cmd = venvPython.getAbsolutePath();
+            }
+        }
 
         // make script file
         String scriptFileName = JobFileAppender.getGlueSrcPath()
@@ -79,7 +94,7 @@ public class ScriptJobHandler extends IJobHandler {
         scriptParams[2] = String.valueOf(shardingVO.getTotal());
 
         // invoke
-        JobLogger.log("----------- script file:"+ scriptFileName +" -----------");
+        JobLogger.log("----------- script file:"+ scriptFileName +" interpreter:"+ cmd +" -----------");
         int exitValue = ScriptUtil.execToFile(cmd, scriptFileName, logFileName,tgParam.getLogId(),tgParam.getLogDateTime(), scriptParams);
 
         if (exitValue == 0) {

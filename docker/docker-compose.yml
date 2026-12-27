@@ -1,0 +1,124 @@
+# DataX-Web 容器化部署：mysql（元数据库）+ admin + executor 三服务
+# 前置：先执行 bash docker/build-image.sh 构建 datax-web（admin）与 datax-executor 两个镜像
+# 启动：docker compose --env-file docker/.env -f docker/docker-compose.yml up -d
+# 停止：docker compose --env-file docker/.env -f docker/docker-compose.yml down   （加 -v 会清空数据卷）
+name: datax-web
+
+services:
+  datax-mysql:
+    image: ${MYSQL_IMAGE:-mysql:8.4}
+    container_name: datax-web-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --default-time-zone=+08:00
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}
+      MYSQL_DATABASE: ${DB_DATABASE:-datax_web}
+      MYSQL_USER: ${DB_USERNAME:?DB_USERNAME is required}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      TZ: Asia/Shanghai
+    volumes:
+      - datax-mysql-data:/var/lib/mysql
+      # 仅首次初始化空数据卷时执行，按文件名顺序导入
+      - ../bin/db/datax_web.sql:/docker-entrypoint-initdb.d/01-datax_web.sql:ro
+      - ../bin/db/ai_api.sql:/docker-entrypoint-initdb.d/02-ai_api.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 20s
+    networks: [datax-net]
+
+  datax-admin:
+    image: ${DATAX_WEB_IMAGE:-datax-web:3.0.0}
+    container_name: datax-web-admin
+    restart: unless-stopped
+    environment:
+      ROLE: admin
+      SERVER_PORT: 28456
+      DB_HOST: datax-mysql
+      DB_PORT: "3306"
+      DB_DATABASE: ${DB_DATABASE:-datax_web}
+      DB_USERNAME: ${DB_USERNAME:?DB_USERNAME is required}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      MAIL_USERNAME: ${MAIL_USERNAME:-datax@example.com}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-datax-mail-password}
+      DATA_PATH: /data
+      DATAX_JOB_ACCESS_TOKEN: ${DATAX_JOB_ACCESS_TOKEN:?DATAX_JOB_ACCESS_TOKEN is required}
+      AI_ADMIN_TOKEN: ${AI_ADMIN_TOKEN:-}
+      JAVA_OPTS: ${ADMIN_JAVA_OPTS:--Xms256m -Xmx512m}
+    volumes:
+      - datax-data:/data
+    ports:
+      - "${ADMIN_PORT:-28456}:28456"
+    depends_on:
+      datax-mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:28456/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    networks: [datax-net]
+
+  datax-executor:
+    image: ${DATAX_EXECUTOR_IMAGE:-datax-executor:3.0.0}
+    container_name: datax-web-executor
+    restart: unless-stopped
+    environment:
+      ROLE: executor
+      SERVER_PORT: 28081
+      EXECUTOR_RPC_PORT: 29999
+      DATA_PATH: /data
+      JSON_PATH: /data/json
+      PYTHON_PATH: /opt/datax/bin/datax.py
+      DATAX_JOB_ADMIN_ADDRESSES: http://datax-admin:28456
+      DATAX_JOB_EXECUTOR_APPNAME: datax-executor
+      # 以 compose 服务名注册，避免容器重启/重建后 IP 变化导致 admin 调度仍指向旧 IP
+      DATAX_JOB_EXECUTOR_IP: datax-executor
+      DATAX_JOB_ACCESS_TOKEN: ${DATAX_JOB_ACCESS_TOKEN:?DATAX_JOB_ACCESS_TOKEN is required}
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+      PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
+      DATAX_PY_VENV_HOME: ${DATAX_PY_VENV_HOME:-/data/venvs}
+      JAVA_OPTS: ${EXECUTOR_JAVA_OPTS:--Xms256m -Xmx512m}
+    volumes:
+      - datax-data:/data
+      # DataX 运行时外置：宿主机 DATAX_HOME（默认 /opt/datax）只读挂载，日志/临时目录使用可写卷
+      - ${DATAX_HOME:-/opt/datax}/bin:/opt/datax/bin:ro
+      - ${DATAX_HOME:-/opt/datax}/conf:/opt/datax/conf:ro
+      - ${DATAX_HOME:-/opt/datax}/lib:/opt/datax/lib:ro
+      - ${DATAX_HOME:-/opt/datax}/plugin:/opt/datax/plugin:ro
+      - ${DATAX_HOME:-/opt/datax}/script:/opt/datax/script:ro
+      - datax-log:/opt/datax/log
+      - datax-log-perf:/opt/datax/log_perf
+      - datax-tmp:/opt/datax/tmp
+      - datax-job:/opt/datax/job
+    ports:
+      - "${EXECUTOR_PORT:-28081}:28081"
+      - "${EXECUTOR_RPC_PORT:-29999}:29999"
+    depends_on:
+      datax-admin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qa 'datax-executor.jar' /proc/1/cmdline || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    networks: [datax-net]
+
+networks:
+  datax-net:
+    driver: bridge
+
+volumes:
+  datax-mysql-data:
+  datax-data:
+  datax-log:
+  datax-log-perf:
+  datax-tmp:
+  datax-job:

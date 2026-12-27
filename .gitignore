@@ -20,6 +20,9 @@
 /packages/
 /datax-assembly/target/
 /.env
+/docker/.env
 /web/node_modules/
 /web/dist/
 /datax-admin/src/main/resources/static/
+__pycache__/
+*.pyc
