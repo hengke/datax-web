@@ -14,7 +14,7 @@ A clear and concise description of what the question is.
 
 
 **Which version of DataX Web:**
- -[2.1.1]
+ -[3.0.0]
 
 **Additional context**
 Add any other context about the problem here.

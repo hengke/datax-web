@@ -134,7 +134,7 @@ kill $BPID
 - 新增时 `key` 留空会按名称自动生成 `ROLE_` 前缀标识（如「测试角色WSL」→ `ROLE_WSL`）；纯中文名则用随机后缀。
 - 角色标识不允许修改（`job_user.role` 以标识关联）；已被用户占用的角色不允许删除。
 - 授权 `routes` 以 JSON 数组原样存入 `job_role.routes`，回读为数组返回；`/api/routes` 给出与 `web/src/router/index.js` 一致的菜单树。
-- **已有数据库升级**：需手工执行 `bin/db/datax_web.sql` 末尾的 `job_role` DDL（新库导入整份 SQL 即可）；并重新部署新编译的 `datax-admin-2.1.2.jar`。
+- **已有数据库升级**：需手工执行 `bin/db/datax_web.sql` 末尾的 `job_role` DDL（新库导入整份 SQL 即可）；并重新部署新编译的 `datax-admin-3.0.0.jar`。
 
 ## 5. 执行记录
 

@@ -250,13 +250,13 @@ AI_ADMIN_TOKEN=
 # 终端 1：admin（28456）
 set -a && source .env && set +a
 "$JAVA_HOME/bin/java" -Dserver.port=28456 -Ddata.path="$DATA_PATH" \
-  -jar datax-admin/target/datax-admin-2.1.2.jar
+  -jar datax-admin/target/datax-admin-3.0.0.jar
 
 # 终端 2：executor（Web 28081 / RPC 29999）
 "$JAVA_HOME/bin/java" -Dserver.port=28081 -Ddata.path="$DATA_PATH" \
   -Ddatax.admin.port=28456 -Dexecutor.port=29999 \
   -Djson.path="$JSON_PATH" -Dpython.path="$PYTHON_PATH" \
-  -jar datax-executor/target/datax-executor-2.1.2.jar
+  -jar datax-executor/target/datax-executor-3.0.0.jar
 
 # 终端 3：前端 dev server（8082，/api/** 代理到 28456）
 cd web && npm run dev
@@ -278,7 +278,7 @@ build.bat
 ```bash
 set -a && source .env && set +a
 "$JAVA_HOME/bin/java" -Dserver.port=28456 -Ddata.path="$DATA_PATH" \
-  -jar datax-admin/target/datax-admin-2.1.2.jar
+  -jar datax-admin/target/datax-admin-3.0.0.jar
 ```
 
 浏览器打开 `http://localhost:28456/`，同一个端口提供 UI、`/api/**` 与 `/ai/v1/**`。
