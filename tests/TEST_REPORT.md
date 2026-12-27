@@ -1,6 +1,6 @@
 # WSL 测试执行报告
 
-执行时间：2026-12-27 10:14:39
+执行时间：2026-12-27 15:22:59
 测试范围：仅 WSL 本机（MySQL 127.0.0.1:3306 / DataX /opt/datax / API http://127.0.0.1:8080）
 安全约束：禁止连接 19.143 任何数据库；脚本内置硬拦截与白名单校验。
 
@@ -29,7 +29,7 @@
 | SYNC-08 | 同步任务 | 唯一性 | 同一同步任务重复执行两次结果幂等 | 两次执行均成功且目标表保持 3 行 | PASS | 2 次执行后 3 行 |
 | SYNC-09 | 同步任务 | 权限越权 | 只读 MySQL 账号执行 mysqlwriter | 非零退出，写入被数据库拒绝 | PASS | exit=1, 写入被拒 |
 | SYNC-10 | 同步任务 | 兼容性 | channel=4 多通道并发执行 | 退出码 0，4 channel 并发生效 | PASS | channel=4 通过 |
-| SYNC-11 | 同步任务 | 兼容性 | 安全红线：所有任务 JSON 仅指向 WSL 本机 127.0.0.1 | 不含 19.143，且 host 均为 127.0.0.1 | PASS | 扫描 9 个任务文件，无外连 |
+| SYNC-11 | 同步任务 | 兼容性 | 安全红线：所有任务 JSON 仅指向 WSL 本机 127.0.0.1 | 不含 19.143，且 host 均为 127.0.0.1 | PASS | 扫描 10 个任务文件，无外连 |
 | SYNC-12 | 同步任务 | 边界值 | 总 bps 限速未配 core.json 单 channel 限速 | 退出码非 0，报 Framework-03（需配置 core.transport.channel.speed.byte） | PASS | exit=1, Framework-03 已确认 |
 | API-01 | 后端/AI API | 正向流程 | 有效 X-API-Token 调用 /ai/v1/health | HTTP 200 | PASS | HTTP 200 |
 | API-02 | 后端/AI API | 反向异常 | 无 Token 调用 /ai/v1/health | HTTP 401 | PASS | HTTP 401 |
@@ -44,7 +44,7 @@
 | API-10 | 后端/AI API | 正向流程 | 审计日志随 API 调用落库 | ai_audit_log 新增 >=2 条记录 | PASS | 审计记录 +2 |
 | API-12 | 后端/AI API | 正向流程 | GET /api/routes 与 GET /api/roles | JWT 鉴权后 HTTP 200 且 code=200；routes 含菜单节点，roles 至少含 ROLE_ADMIN / ROLE_USER | PASS | routes=8, roles=['ROLE_ADMIN', 'ROLE_USER'] |
 | API-13 | 后端/AI API | 正向流程 | 角色 CRUD：新增生成 key → 列表 → 修改 → 删除 | 新增返回 id/自动 key 且 routes 回读一致；修改持久化；删除后列表不含该角色 | PASS | id=3 key=ROLE_WSL 新增/改/删/回读一致 |
-| API-14 | 后端/AI API | 反向异常 | 角色接口约束：无 JWT / 空名称 / 重复 key / 改 key / 删除被占用角色 | 无 JWT 返回 401/403；业务错误返回 code=500 且不产生脏数据、不删除内置角色 | PASS | 无JWT=401; 空名称/重复key/改key/删除占用角色 均被拒(code=500) |
+| API-14 | 后端/AI API | 反向异常 | 角色接口约束：无 JWT / 空名称 / 重复 key / 改 key / 删除被占用角色 | 无 JWT 返回 401/403；业务错误返回 code=500 且不产生脏数据、不删除内置角色 | PASS | 无JWT=403; 空名称/重复key/改key/删除占用角色 均被拒(code=500) |
 | FE-01 | 前端 | 正向流程 | 前端 API 模块齐全 | 至少 10 个 web/src/api/*.js 文件 | PASS | 15 个 API 模块 |
 | FE-02 | 前端 | 正向流程 | 前端请求 URL 与后端 Controller 端点契约匹配 | 提取的所有 URL 主路径均能在后端端点清单中找到对应映射 | PASS | 69 个 URL 全部匹配 |
 | FE-03 | 前端 | 反向异常 | 前端源码不得出现 19.143 数据库地址 | 扫描 0 命中 | PASS | 0 命中 |
