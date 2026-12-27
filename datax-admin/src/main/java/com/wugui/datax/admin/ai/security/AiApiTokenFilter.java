@@ -31,10 +31,18 @@ public class AiApiTokenFilter extends OncePerRequestFilter {
     private AiAuditLogMapper auditLogMapper;
 
     @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        // 该过滤器只负责 /ai/** 的 API Token 认证；前端 /api/** 依旧走 JWT 链路，
+        // 静态资源、/doc.html 等也不应被 AI Token 拦截。
+        String uri = request.getRequestURI();
+        return uri == null || !uri.startsWith("/ai/");
+    }
+
+    @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         // Public UI assets must remain reachable without an AI API token so the
-        // single-jar frontend can load; /api/** and /ai/** stay fully protected.
+        // single-jar frontend can load.
         if (isPublicUiResource(request)) {
             chain.doFilter(request, response);
             return;
