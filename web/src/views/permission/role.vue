@@ -99,12 +99,12 @@ export default {
   methods: {
     async getRoutes() {
       const res = await getRoutes()
-      this.serviceRoutes = res.data
-      this.routes = this.generateRoutes(res.data)
+      this.serviceRoutes = (res && res.content) || []
+      this.routes = this.generateRoutes(this.serviceRoutes)
     },
     async getRoles() {
       const res = await getRoles()
-      this.rolesList = res.data
+      this.rolesList = (res && res.content) || []
     },
 
     // Reshape the routes structure so that it looks the same as the sidebar
@@ -175,7 +175,7 @@ export default {
         type: 'warning'
       })
         .then(async() => {
-          await deleteRole(row.key)
+          await deleteRole(row.id)
           this.rolesList.splice($index, 1)
           this.$message({
             type: 'success',
@@ -208,16 +208,23 @@ export default {
       this.role.routes = this.generateTree(deepClone(this.serviceRoutes), '/', checkedKeys)
 
       if (isEdit) {
-        await updateRole(this.role.key, this.role)
+        const res = await updateRole(this.role.id, this.role)
+        if (res && res.content) {
+          Object.assign(this.role, res.content)
+        }
         for (let index = 0; index < this.rolesList.length; index++) {
-          if (this.rolesList[index].key === this.role.key) {
+          if (this.rolesList[index].id === this.role.id) {
             this.rolesList.splice(index, 1, Object.assign({}, this.role))
             break
           }
         }
       } else {
-        const { data } = await addRole(this.role)
-        this.role.key = data.key
+        const res = await addRole(this.role)
+        const created = (res && res.content) || {}
+        this.role.id = created.id
+        if (!this.role.key) {
+          this.role.key = created.key
+        }
         this.rolesList.push(this.role)
       }
 
