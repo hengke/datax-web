@@ -4,11 +4,14 @@
 Hard safety guard: every SQL / job JSON / HTTP target is scanned for 19.143
 and only 127.0.0.1 / localhost / Unix socket is allowed.
 """
+import ctypes
+import ctypes.util
 import hashlib
 import http.client
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -23,9 +26,18 @@ API_BASE = os.environ.get("TEST_API_BASE", "http://127.0.0.1:8080")
 FORBIDDEN = "19.143"
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1"}
 DATAX_DB_USER = os.environ.get("TEST_DB_USER", "datax_test")
-DATAX_DB_PASS = os.environ.get("TEST_DB_PASSWORD", "DataXTest_2026_WslOnly")
+DATAX_DB_PASS = os.environ.get("TEST_DB_PASSWORD", "")
 RO_DB_USER = os.environ.get("TEST_RO_USER", "test_ro")
-RO_DB_PASS = os.environ.get("TEST_RO_PASSWORD", "TestRo_2026_WslOnly")
+RO_DB_PASS = os.environ.get("TEST_RO_PASSWORD", "")
+ADMIN_PASSWORD = os.environ.get("TEST_ADMIN_PASSWORD", "")
+# 每次运行随机生成，不落盘、不复用外部 Token
+PROBE_TOKEN = "wsl-probe-" + secrets.token_hex(12)
+READONLY_TOKEN = "wsl-ro-" + secrets.token_hex(12)
+REQUIRED_SECRETS = {
+    "TEST_DB_PASSWORD": "DataX 同步任务使用的 MySQL 测试账号口令",
+    "TEST_RO_PASSWORD": "只读越权测试账号口令",
+    "TEST_ADMIN_PASSWORD": "测试库 admin 登录口令",
+}
 DATAX_PYTHON = os.environ.get("DATAX_PYTHON", "python3")
 DATAX_HOME = os.environ.get("DATAX_HOME", "/opt/datax")
 DATAX_PY = os.path.join(DATAX_HOME, "bin", "datax.py")
@@ -41,6 +53,28 @@ CASES = []
 def guard(text):
     if FORBIDDEN in str(text):
         raise RuntimeError("SECURITY GUARD: forbidden 19.143 reference detected")
+
+
+def require_secrets():
+    """口令类凭据一律由环境变量注入，仓库与脚本内不保存任何默认值。"""
+    missing = [k for k in REQUIRED_SECRETS if not os.environ.get(k)]
+    if missing:
+        raise RuntimeError(
+            "缺少必填环境变量: " + ", ".join(missing) +
+            "（本套件不内置测试口令，先在 WSL 内 export，见 tests/README.md）")
+
+
+def bcrypt_hash(password):
+    """用系统 libcrypt 生成 Spring Security 兼容的 $2a$ bcrypt 哈希。"""
+    lib = ctypes.CDLL(ctypes.util.find_library("crypt") or "libcrypt.so.1")
+    lib.crypt.restype = ctypes.c_char_p
+    lib.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+    alphabet = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    salt = "$2a$10$" + "".join(secrets.choice(alphabet) for _ in range(22))
+    out = lib.crypt(password.encode("utf-8"), salt.encode("ascii"))
+    if not out or not out.startswith(b"$2a$"):
+        raise RuntimeError("系统 libcrypt 不支持 bcrypt，无法生成测试口令哈希")
+    return out.decode("ascii")
 
 
 def case(cid, module, category, title, expected):
@@ -186,8 +220,10 @@ def setup():
         INSERT INTO sync_src VALUES (1,'中文测试','ok'),(2,'emoji-😀',NULL),(3,'boundary','x');
     """, DB)
     mysql_ok("CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED BY '%s'" % (RO_DB_USER, RO_DB_PASS), DB)
+    mysql_ok("ALTER USER '%s'@'localhost' IDENTIFIED BY '%s'" % (RO_DB_USER, RO_DB_PASS), DB)
     mysql_ok("GRANT SELECT ON " + DB + ".sync_src TO '%s'@'localhost'" % RO_DB_USER, DB)
     mysql_ok("CREATE USER IF NOT EXISTS '%s'@'127.0.0.1' IDENTIFIED BY '%s'" % (DATAX_DB_USER, DATAX_DB_PASS), DB)
+    mysql_ok("ALTER USER '%s'@'127.0.0.1' IDENTIFIED BY '%s'" % (DATAX_DB_USER, DATAX_DB_PASS), DB)
     mysql_ok("GRANT ALL PRIVILEGES ON " + DB + ".* TO '%s'@'127.0.0.1'" % DATAX_DB_USER, DB)
     mysql_ok("FLUSH PRIVILEGES")
     plaintext = "wsl-test-token-" + hashlib.sha256(str(time.time()).encode()).hexdigest()[:24]
@@ -195,12 +231,12 @@ def setup():
     mysql_ok("INSERT INTO ai_api_token (name,token_prefix,token_hash,scopes,status) VALUES "
              "('wsl-e2e-admin','" + plaintext[:8] + "','" + h + "','read,job:write,job:execute,token:manage',1)", DB)
     mysql_ok("INSERT INTO ai_api_token (name,token_prefix,token_hash,scopes,status) VALUES "
-             "('wsl-e2e-readonly','ro','" + hashlib.sha256(b"wsl-readonly-token").hexdigest() +
+             "('wsl-e2e-readonly','ro','" + hashlib.sha256(READONLY_TOKEN.encode()).hexdigest() +
              "','read',1)", DB)
-    probe_hash = hashlib.sha256(b"wsl-probe-token").hexdigest()
+    probe_hash = hashlib.sha256(PROBE_TOKEN.encode()).hexdigest()
     mysql_ok("INSERT INTO ai_api_token (name,token_prefix,token_hash,scopes,status) VALUES "
              "('wsl-probe','wsl-pro','" + probe_hash + "','read,job:write,job:execute,token:manage',1)", DB)
-    mysql_ok("UPDATE job_user SET password='$2a$10$dZvMilx0kw9.1xK2Gp/dD.S7.abhckiEzJRQiciJOwDN8yGP2w0ra' "
+    mysql_ok("UPDATE job_user SET password='" + bcrypt_hash(ADMIN_PASSWORD) + "' "
              "WHERE username='admin'", DB)
     return plaintext
 
@@ -469,7 +505,7 @@ def api03():
 @case("API-04", "后端/AI API", "权限越权", "read-only Token 调用 POST /ai/v1/jobs/generate",
       "HTTP 403 或 401，不允许写操作")
 def api04():
-    code, body = api_call("POST", "/ai/v1/jobs/generate", body={}, token="wsl-readonly-token")
+    code, body = api_call("POST", "/ai/v1/jobs/generate", body={}, token=READONLY_TOKEN)
     assert code in (401, 403), (code, body)
     return "HTTP %d 已拒绝" % code
 
@@ -499,8 +535,8 @@ def api06():
       "登录返回 200 与 JWT，携带 JWT 调用 pageList 返回 200")
 def api07():
     code, body = api_call("POST", "/api/auth/login",
-                          body={"username": "admin", "password": "WslTest_2026", "rememberMe": 0},
-                          token="wsl-probe-token")
+                          body={"username": "admin", "password": ADMIN_PASSWORD, "rememberMe": 0},
+                          token=PROBE_TOKEN)
     assert code == 200, (code, body)
     content = body.get("content") if isinstance(body, dict) else None
     jwt = content.get("data") if isinstance(content, dict) else None
@@ -510,7 +546,7 @@ def api07():
     assert isinstance(roles, list) and "ROLE_ADMIN" in roles, "roles missing: " + str(roles)
     conn = api_conn()
     conn.request("GET", "/api/job/pageList?pageNum=1&length=10",
-                 headers={"Authorization": str(jwt), "X-API-Token": "wsl-probe-token"})
+                 headers={"Authorization": str(jwt), "X-API-Token": PROBE_TOKEN})
     r = conn.getresponse()
     raw = r.read().decode("utf-8", errors="replace")
     conn.close()
@@ -522,8 +558,8 @@ def api07():
       "不返回 500")
 def api08():
     code, login = api_call("POST", "/api/auth/login",
-                           body={"username": "admin", "password": "WslTest_2026", "rememberMe": 0},
-                           token="wsl-probe-token")
+                           body={"username": "admin", "password": ADMIN_PASSWORD, "rememberMe": 0},
+                           token=PROBE_TOKEN)
     assert code == 200, (code, login)
     content = login.get("content") if isinstance(login, dict) else None
     jwt = content.get("data") if isinstance(content, dict) else None
@@ -531,7 +567,7 @@ def api08():
     conn = api_conn()
     for q in ["pageNum=0&length=10", "pageNum=1&length=100000", "pageNum=-1&length=0"]:
         conn.request("GET", "/api/job/pageList?" + q,
-                     headers={"Authorization": str(jwt), "X-API-Token": "wsl-probe-token"})
+                     headers={"Authorization": str(jwt), "X-API-Token": PROBE_TOKEN})
         r = conn.getresponse()
         r.read()
         assert r.status < 500, (q, r.status)
@@ -542,7 +578,7 @@ def api08():
 @case("API-09", "后端/AI API", "空值", "POST /api/auth/login 空请求体",
       "按 ReturnT 约定返回业务失败码 500 + 提示文案（HTTP 200，前端按 code 判定），无堆栈")
 def api09():
-    code, body = api_call("POST", "/api/auth/login", body={}, token="wsl-probe-token")
+    code, body = api_call("POST", "/api/auth/login", body={}, token=PROBE_TOKEN)
     assert code == 200, (code, body)
     assert isinstance(body, dict), body
     assert body.get("code") == 500 and body.get("msg"), body
@@ -571,9 +607,9 @@ def api10():
 
 def admin_jwt():
     code, body = api_call("POST", "/api/auth/login",
-                          body={"username": "admin", "password": "WslTest_2026",
+                          body={"username": "admin", "password": ADMIN_PASSWORD,
                                 "rememberMe": 0},
-                          token="wsl-probe-token")
+                          token=PROBE_TOKEN)
     assert code == 200 and isinstance(body, dict), (code, body)
     content = body.get("content") or {}
     jwt = content.get("data")
@@ -585,7 +621,7 @@ def api_jwt(method, path, jwt, body=None):
     guard(API_BASE + path)
     conn = api_conn()
     headers = {"Content-Type": "application/json", "Authorization": jwt,
-               "X-API-Token": "wsl-probe-token"}
+               "X-API-Token": PROBE_TOKEN}
     data = json.dumps(body).encode("utf-8") if body is not None else None
     conn.request(method, path, body=data, headers=headers)
     resp = conn.getresponse()
@@ -732,6 +768,7 @@ def main():
     print("Target DB: WSL MySQL 127.0.0.1:3306/" + DB + "  |  API: " + API_BASE)
     print("SECURITY: 19.143 is blocked by hard guard; external targets rejected")
     print("=" * 72)
+    require_secrets()
     API_TOKEN = setup()
     try:
         api_call("GET", "/ai/v1/health")

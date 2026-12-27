@@ -26,7 +26,7 @@ tests/
 
 - **禁止连接 `19.143` 上的任何数据库**：`run_tests.py` 的 `guard()` 对所有 SQL、任务 JSON、HTTP 目标做硬拦截，出现 `19.143` 直接抛异常；`api_hostport()` 只允许 `127.0.0.1` / `localhost` / `::1`，所有 JDBC URL 固定为 `jdbc:mysql://127.0.0.1:3306/...`。
 - 每次运行前 **drop 并重建** `datax_web_test`，不触碰业务库。
-- 脚本内的 `datax_test` / `test_ro` / `admin` 口令仅用于本机 WSL 测试库，不得用于任何真实环境。
+- **脚本不内置任何口令/Token**：`TEST_DB_PASSWORD`、`TEST_RO_PASSWORD`、`TEST_ADMIN_PASSWORD`、`DATAX_JOB_ACCESS_TOKEN` 全部由环境变量注入，未设置时 `start-backend.sh` / `run_tests.py` 直接报错退出；AI 测试 Token 每次运行随机生成。以下测试凭据仅用于本机 WSL 测试库，不得使用任何真实环境的口令。
 - 测试范围仅限 WSL 本机：MySQL `127.0.0.1:3306`、DataX `/opt/datax`、后端 `http://127.0.0.1:8080`。
 
 ## 前置条件（WSL `Debian-I`）
@@ -48,6 +48,12 @@ tests/
 
 ```bash
 REPO=/mnt/d/MyHome/Documents/workspace/datax-web
+# 以下 4 项无默认值，按本机 WSL 测试库实际情况填写并 export（不要提交到仓库）
+export TEST_DB_PASSWORD='<datax_test 测试库口令>'
+export TEST_RO_PASSWORD='<test_ro 只读测试账号口令>'
+export TEST_ADMIN_PASSWORD='<测试库 admin 登录口令>'
+export DATAX_JOB_ACCESS_TOKEN='<测试用 datax accessToken>'
+
 "$REPO/tests/start-backend.sh" > /tmp/datax-backend.log 2>&1 &
 BPID=$!
 for i in $(seq 1 45); do
@@ -67,12 +73,13 @@ exit $rc
 |---|---|---|
 | `TEST_API_BASE` | `http://127.0.0.1:8080` | 后端地址（仅允许本机） |
 | `TEST_DB` | `datax_web_test` | 测试库名 |
-| `TEST_DB_USER` / `TEST_DB_PASSWORD` | `datax_test` / `DataXTest_2026_WslOnly` | DataX 同步任务使用的 MySQL 账号 |
-| `TEST_RO_USER` / `TEST_RO_PASSWORD` | `test_ro` / `TestRo_2026_WslOnly` | 只读越权测试账号 |
+| `TEST_DB_USER` / `TEST_DB_PASSWORD` | `datax_test` / **必填，无默认** | DataX 同步任务使用的 MySQL 测试账号（运行前按环境变量重建口令） |
+| `TEST_RO_USER` / `TEST_RO_PASSWORD` | `test_ro` / **必填，无默认** | 只读越权测试账号 |
+| `TEST_ADMIN_PASSWORD` | **必填，无默认** | 测试库 `admin` 登录口令；运行前用系统 libcrypt 生成 bcrypt 哈希写入测试库 |
 | `DATAX_HOME` / `DATAX_PYTHON` | `/opt/datax` / `python3` | DataX 安装位置与 Python 解释器 |
 | `DATAX_ADMIN_JAR` / `JAVA_BIN` | `/root/tests/datax-admin.jar` / `/opt/jdk11/bin/java` | 仅 `start-backend.sh` 使用 |
 | `TEST_DATA_PATH` / `TEST_SERVER_PORT` | `/root/tests/data` / `8080` | 仅 `start-backend.sh` 使用（`data.path` 与后端端口） |
-| `DATAX_JOB_ACCESS_TOKEN` | `wsl-local-test-secret` | 仅 `start-backend.sh` 使用；须显式非空，否则登录签发 JWT NPE |
+| `DATAX_JOB_ACCESS_TOKEN` | **必填，无默认** | 仅 `start-backend.sh` 使用；须显式非空，否则登录签发 JWT NPE |
 
 ## 更新后端端点快照
 

@@ -8,8 +8,9 @@ DATA_PATH="${TEST_DATA_PATH:-/root/tests/data}"
 SERVER_PORT="${TEST_SERVER_PORT:-8080}"
 TEST_DB="${TEST_DB:-datax_web_test}"
 TEST_DB_USER="${TEST_DB_USER:-datax_test}"
-TEST_DB_PASSWORD="${TEST_DB_PASSWORD:-DataXTest_2026_WslOnly}"
-ACCESS_TOKEN="${DATAX_JOB_ACCESS_TOKEN:-wsl-local-test-secret}"
+: "${TEST_DB_PASSWORD:?缺少环境变量 TEST_DB_PASSWORD（WSL 本地测试库口令，无默认值）}"
+: "${DATAX_JOB_ACCESS_TOKEN:?缺少环境变量 DATAX_JOB_ACCESS_TOKEN（测试用 accessToken，无默认值）}"
+ACCESS_TOKEN="$DATAX_JOB_ACCESS_TOKEN"
 
 export DB_HOST=127.0.0.1
 export DB_PORT=3306
