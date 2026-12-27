@@ -338,6 +338,29 @@
       </el-form>
       <json-editor v-if="temp.glueType==='BEAN'" ref="jsonEditor" v-model="jobJson" />
       <shell-editor v-if="temp.glueType==='GLUE_SHELL'" ref="shellEditor" v-model="glueSource" />
+      <div v-if="temp.glueType==='GLUE_PYTHON'" class="venv-toolbar">
+        <el-form-item label="Python 虚拟环境" label-width="140px">
+          <el-select v-model="selectedVenv" placeholder="系统 Python（默认）" clearable style="width: 280px" @change="onVenvChange">
+            <el-option label="系统 Python（仅标准库）" value="" />
+            <el-option
+              v-if="selectedVenv && !venvList.some(v => v.name === selectedVenv)"
+              :label="selectedVenv + '（不存在，请先创建）'"
+              :value="selectedVenv"
+              disabled
+            />
+            <el-option
+              v-for="item in venvList"
+              :key="item.name"
+              :label="item.name + '（' + formatSize(item.sizeBytes) + (item.inUse ? '，使用中' : '，未使用') + '）'"
+              :value="item.name"
+            />
+          </el-select>
+          <el-button type="text" icon="el-icon-setting" style="margin-left: 10px" @click="openVenvManager">
+            管理虚拟环境
+          </el-button>
+          <div class="venv-hint">选择后自动在脚本首行写入 <code># venv: &lt;名称&gt;</code>；未选择时使用系统 Python（仅标准库）。</div>
+        </el-form-item>
+      </div>
       <python-editor v-if="temp.glueType==='GLUE_PYTHON'" ref="pythonEditor" v-model="glueSource" />
       <powershell-editor v-if="temp.glueType==='GLUE_POWERSHELL'" ref="powershellEditor" v-model="glueSource" />
       <div slot="footer" class="dialog-footer">
@@ -349,12 +372,43 @@
         </el-button>
       </div>
     </el-dialog>
+    <el-dialog title="Python 虚拟环境管理" :visible.sync="venvDialogVisible" width="680px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="venv 位于 executor 共享卷 /data/venvs；创建与安装依赖请在 executor 容器内执行 venv-manager（见 docker/README.md）。"
+      />
+      <el-table :data="venvList" v-loading="venvLoading" style="margin-top: 12px">
+        <el-table-column prop="name" label="名称" />
+        <el-table-column label="大小" width="110">
+          <template slot-scope="scope">{{ formatSize(scope.row.sizeBytes) }}</template>
+        </el-table-column>
+        <el-table-column label="任务引用" width="160">
+          <template slot-scope="scope">
+            {{ scope.row.usedByJobIds && scope.row.usedByJobIds.length ? scope.row.usedByJobIds.join(', ') : '未使用' }}
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="90">
+          <template slot-scope="scope">
+            <el-button type="text" size="mini" :disabled="scope.row.inUse" @click="deleteVenv(scope.row)">
+              删除
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div slot="footer" class="dialog-footer">
+        <el-button @click="loadVenvs">刷新</el-button>
+        <el-button type="primary" @click="venvDialogVisible = false">关闭</el-button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script>
 import * as executor from '@/api/datax-executor'
 import * as job from '@/api/datax-job-info'
+import * as venvApi from '@/api/datax-venv'
 import waves from '@/directive/waves' // waves directive
 import Cron from '@/components/Cron'
 import Pagination from '@/components/Pagination' // secondary package based on el-pagination
@@ -529,6 +583,10 @@ export default {
         { value: 'BUSYOVER', label: '忙碌转移' }
         // { value: 'SHARDING_BROADCAST', label: '分片广播' }
       ],
+      venvList: [],
+      venvLoading: false,
+      venvDialogVisible: false,
+      selectedVenv: '',
       glueTypes: [
         { value: 'BEAN', label: 'DataX任务' },
         { value: 'GLUE_SHELL', label: 'Shell任务' },
@@ -597,6 +655,7 @@ export default {
     this.fetchData()
     this.getExecutor()
     this.getDataSourceList()
+    this.loadVenvs()
   },
 
   methods: {
@@ -734,10 +793,59 @@ export default {
     },
     incStartTimeFormat(vData) {
     },
+    loadVenvs() {
+      this.venvLoading = true
+      return venvApi.getVenvList().then(response => {
+        this.venvList = (response && response.content) || []
+        return this.venvList
+      }).catch(() => {
+        this.venvList = []
+        return []
+      }).finally(() => {
+        this.venvLoading = false
+      })
+    },
+    parseVenvDirective(source) {
+      const first = String(source || '').split(/\r?\n/)[0].replace(/^\uFEFF/, '')
+      const m = first.match(/^\s*#\s*venv\s*[:=]\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*$/i)
+      return m ? m[1] : ''
+    },
+    syncVenvSelection() {
+      this.selectedVenv = this.parseVenvDirective(this.glueSource)
+    },
+    onVenvChange(name) {
+      const lines = String(this.glueSource || '').split(/\r?\n/)
+      if (lines.length && /^\s*#\s*venv\s*[:=]\s*[A-Za-z0-9][A-Za-z0-9._-]*\s*$/i.test(lines[0].replace(/^\uFEFF/, ''))) {
+        lines.shift()
+      }
+      if (name) {
+        lines.unshift('# venv: ' + name)
+      }
+      this.glueSource = lines.join('\n')
+    },
+    formatSize(bytes) {
+      if (!bytes) return '0 B'
+      if (bytes < 1024) return bytes + ' B'
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+    },
+    openVenvManager() {
+      this.venvDialogVisible = true
+      this.loadVenvs()
+    },
+    deleteVenv(row) {
+      this.$confirm('确认删除未使用的虚拟环境 ' + row.name + '？', '提示', { type: 'warning' }).then(() => {
+        venvApi.removeVenv(row.name).then(() => {
+          this.$message.success('已删除 ' + row.name)
+          return this.loadVenvs()
+        }).then(() => this.syncVenvSelection()).catch(() => {})
+      }).catch(() => {})
+    },
     handleCreate() {
       this.resetTemp()
       this.dialogStatus = 'create'
       this.dialogFormVisible = true
+      this.loadVenvs().then(() => this.syncVenvSelection())
       this.$nextTick(() => {
         this.$refs['dataForm'].clearValidate()
       })
@@ -890,6 +998,7 @@ export default {
       this.temp = sanitizeJobPayload(row)
       if (this.temp.jobJson) this.jobJson = JSON.parse(this.temp.jobJson)
       this.glueSource = this.temp.glueSource
+      this.loadVenvs().then(() => this.syncVenvSelection())
       const sourceList = this.allJobIdList.length > 0 ? this.allJobIdList : this.jobIdList
       // 由全量任务的 childJobId 反推当前任务的父任务集合，childJobId 保持原字符串透传
       this.temp.parentJobIds = resolveParentIds(sourceList, this.temp.id)
@@ -1169,5 +1278,19 @@ export default {
   .job-tree-table .job-tree-actions .job-action-danger:hover,
   .job-tree-table .job-tree-actions .job-action-danger:focus {
     color: #f78989;
+  }
+  .venv-toolbar {
+    margin-bottom: 8px;
+  }
+  .venv-hint {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #909399;
+    line-height: 18px;
+  }
+  .venv-hint code {
+    background: #f5f7fa;
+    padding: 1px 4px;
+    border-radius: 2px;
   }
 </style>
