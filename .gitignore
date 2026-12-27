@@ -6,6 +6,7 @@
 /datax-admin/datax-admin.iml
 /datax-admin/target/
 /.idea/
+/.vscode/
 /datax-admin/.idea/
 /datax-registry/datax-registry.iml
 /datax-registry/target/
